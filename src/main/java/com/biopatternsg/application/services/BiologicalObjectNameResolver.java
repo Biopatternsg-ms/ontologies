@@ -28,11 +28,12 @@ public final class BiologicalObjectNameResolver {
         if (biologicalObject == null) {
             return Optional.empty();
         }
-        if (biologicalObject.getName() != null && !biologicalObject.getName().isBlank()) {
-            return Optional.of(biologicalObject.getName().trim());
-        }
+
         if (biologicalObject.getSymbol() != null && !biologicalObject.getSymbol().isBlank()) {
             return Optional.of(biologicalObject.getSymbol().trim());
+        }
+        if (biologicalObject.getName() != null && !biologicalObject.getName().isBlank()) {
+            return Optional.of(biologicalObject.getName().trim());
         }
         return Optional.empty();
     }
