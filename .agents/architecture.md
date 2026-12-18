@@ -13,7 +13,7 @@
 `ontologies` es el microservicio encargado de la **construcción, almacenamiento, búsqueda y clasificación jerárquica de ontologías biológicas (Gene Ontology y MeSH)** dentro del ecosistema **BioPatternsG**. Sus responsabilidades principales incluyen:
 
 1. **Construcción del Árbol de Gene Ontology (`GoTerm`):** Recibe identificadores de términos GO (`POST /gene-ontology/build-tree`), filtra los que aún no existen en base de datos, consulta sus metadatos y rutas hacia la raíz en **EBI QuickGO**, y persiste los nodos junto con sus relaciones padre (`parentRelations`) en MongoDB (`gene_ontology`).
-2. **Construcción Asíncrona del Árbol de Ontología MeSH (`MeshInfo`):** Recibe objetos biológicos (`POST /mesh-ontology/mesh`), verifica si ya existe su árbol en `mesh_ontology` y los despacha a una cola **RabbitMQ** (`mesh-queue`). Un consumidor asíncrono consulta **NCBI E-utilities** (`esearch.fcgi` y `esummary.fcgi`), resuelve el término MeSH por coincidencia de sinónimos, recorre y guarda iterativamente todos sus nodos ancestros en `mesh_ontology`, y notifica el `meshId` resuelto al microservicio `search-biological-objects`.
+2. **Construcción Asíncrona del Árbol de Ontología MeSH (`MeshInfo`):** Recibe objetos biológicos (`POST /mesh-ontology/mesh`, incluyendo `identifiers`, `hgncId` y `uniprotId`), valida tempranamente la presencia de un identificador `MESH:<code>` y su inexistencia en `mesh_ontology` (por `meshUi`, nombre o sinónimos) y los despacha a una cola **RabbitMQ** (`mesh-queue`). Un consumidor asíncrono consulta **NCBI E-utilities** en formato JSON (`esearch.fcgi` y `esummary.fcgi` con `retmode=json`), resuelve el UID exacto por `meshUi`, persiste el nodo y todos sus ancestros con `meshUi` en `mesh_ontology`, y notifica el `meshId` numérico al microservicio `search-biological-objects`.
 3. **Búsqueda de `meshId` por Sinónimos:** Permite resolver un identificador MeSH (`POST /mesh-ontology/search-mesh-id`) mediante búsqueda insensible a mayúsculas sobre `name` y `synonyms` almacenados en `mesh_ontology`.
 4. **Clasificación Jerárquica de Categorías MeSH (`MeshCategory`):** Evalúa si un nodo MeSH o alguno de sus ancestros (mediante recorrido BFS hasta la raíz `1000048`) pertenece a una categoría específica (`POST /mesh-ontology/check-type`) o a todas las categorías soportadas (`PROTEIN`, `ENZYME`, `RECEPTOR`, `LIGAND`, `TRANSCRIPTION_FACTOR`, `ADAPTOR_PROTEIN` en `POST /mesh-ontology/check-all-types`), persistiendo los resultados en caché sobre el documento en `mesh_ontology`.
 
@@ -82,7 +82,7 @@ com.biopatternsg/
 │   │   ├── GeneOntologyBuildTreeRequest     <-- Solicitud para construir árbol de Gene Ontology
 │   │   ├── GoTerm                           <-- Término de Gene Ontology (Synonym, ParentRelation)
 │   │   ├── PathsToRoot / PathToRoot         <-- Rutas jerárquicas hacia la raíz en GO
-│   │   └── mesh/                            <-- Modelos y clasificador MeSH (BiologicalObject, MeshInfo, SummaryMesh, MeshCategory, ESearchResult, ESummaryResult)
+│   │   └── mesh/                            <-- Modelos y clasificador MeSH (BiologicalObject, MeshInfo, SummaryMesh, MeshCategory)
 │   └── port/
 │       ├── in/                              <-- Puertos de Entrada (Interfaces de Use Cases)
 │       └── out/                             <-- Puertos de Salida
@@ -106,8 +106,8 @@ com.biopatternsg/
     │       ├── MeshOntologyRepositoryAdapter       <-- Adaptador MongoDB para MeSH
     │       ├── external_repositories/              <-- Adaptadores hacia APIs externas y servicios internos (GOAdapter, MeshAdapter, BiologicalObjectsAdapter)
     │       └── producers/                          <-- Adaptador productor RabbitMQ (MeshQueueSenderRabbitAdapter)
-    ├── clients/
-    │   ├── external_clients/                <-- Clientes HTTP MicroProfile RestClient (GeneOntologyHttpClient, MeshOntologyHttpClient, DoctypeRemovalFilter)
+│   ├── clients/
+│   │   ├── external_clients/                <-- Clientes HTTP MicroProfile RestClient (GeneOntologyHttpClient, MeshOntologyHttpClient)
     │   └── internal_clients/                <-- Clientes HTTP internos (BiologicalObjectsHttpClient)
     ├── dtos/                                <-- DTOs Java records de entrada/salida (CheckMeshType*, CheckAllMeshTypes*, SearchMeshIdRequest, MeshIdResponse, UpdateMeshIdRequest)
     ├── external_services/                   <-- Wrappers y DTOs de servicios externos (QueryGO, QueryMesh, impl/*, dto/go/GoTermResponse)
@@ -141,8 +141,8 @@ Ubicación: `com.biopatternsg.application.usecase.*` (Catálogo e índice genera
 | Caso de Uso | Puerto In | Canal de Entrada | Responsabilidad | Documento |
 |---|---|---|---|---|
 | `BuildGeneOntologyTreeUseCase` | `BuildGeneOntologyTree` | REST (`POST /gene-ontology/build-tree`, asíncrono) | Filtra los GO IDs no almacenados en MongoDB, consulta sus metadatos y rutas hacia la raíz en EBI QuickGO y guarda cada `GoTerm` con sus `parentRelations`. | [`BuildGeneOntologyTreeUseCase.md`](use_cases/BuildGeneOntologyTreeUseCase.md) |
-| `SendBiologicalObjectToQueueUseCase` | `SendBiologicalObjectToQueue` | REST (`POST /mesh-ontology/mesh`, asíncrono) | Normaliza `name`/`symbol` del `BiologicalObject`, valida que no exista ya en `mesh_ontology` (por nombre o sinónimos) y lo publica en la cola RabbitMQ (`ncbi-out`). | [`SendBiologicalObjectToQueueUseCase.md`](use_cases/SendBiologicalObjectToQueueUseCase.md) |
-| `BuildMeshOntologyTreeUseCase` | `BuildMeshOntologyTree` | RabbitMQ (`ncbi-in` / `mesh-queue`) | Busca términos MeSH en NCBI E-utilities, identifica la primera coincidencia por sinónimos, persiste el nodo y recorre iterativamente sus ancestros en `mesh_ontology`, y actualiza `meshId` en `search-biological-objects`. | [`BuildMeshOntologyTreeUseCase.md`](use_cases/BuildMeshOntologyTreeUseCase.md) |
+| `SendBiologicalObjectToQueueUseCase` | `SendBiologicalObjectToQueue` | REST (`POST /mesh-ontology/mesh`, asíncrono) | Valida que el `BiologicalObject` posea un identificador `MESH:<code>` válido y no exista ya en `mesh_ontology` (por `meshUi`, nombre o sinónimos) antes de publicarlo en la cola RabbitMQ (`ncbi-out`). | [`SendBiologicalObjectToQueueUseCase.md`](use_cases/SendBiologicalObjectToQueueUseCase.md) |
+| `BuildMeshOntologyTreeUseCase` | `BuildMeshOntologyTree` | RabbitMQ (`ncbi-in` / `mesh-queue`) | Extrae el `meshUi` desde `MESH:<code>`, consulta `esearch.fcgi` y `esummary.fcgi` en JSON (`retmode=json`), persiste el nodo y sus ancestros con `meshUi` en `mesh_ontology`, y actualiza `meshId` en `search-biological-objects`. | [`BuildMeshOntologyTreeUseCase.md`](use_cases/BuildMeshOntologyTreeUseCase.md) |
 | `SearchMeshIdBySynonymsUseCase` | `SearchMeshIdBySynonyms` | REST (`POST /mesh-ontology/search-mesh-id`) | Limpia y normaliza la lista de sinónimos y busca de forma insensible a mayúsculas el primer `meshId` coincidente en `mesh_ontology`. | [`SearchMeshIdBySynonymsUseCase.md`](use_cases/SearchMeshIdBySynonymsUseCase.md) |
 | `CheckMeshTermTypeUseCase` | `CheckMeshTermType` | REST (`POST /mesh-ontology/check-type` y `POST /mesh-ontology/check-all-types`) | Recorre por BFS la jerarquía de ancestros en `mesh_ontology` (deteniéndose en `1000048`) para evaluar pertenencia a una o todas las `MeshCategory`, cacheando los resultados en el documento. | [`CheckMeshTermTypeUseCase.md`](use_cases/CheckMeshTermTypeUseCase.md) |
 
@@ -155,7 +155,7 @@ Ubicación: `com.biopatternsg.application.usecase.*` (Catálogo e índice genera
 - **Acceso a Datos:** Quarkus MongoDB con Panache (`PanacheMongoRepository` / `PanacheMongoEntity`).
 - **Colecciones Principales (`infrastructure/mongo/`):**
     - `GoTermCollection` (`gene_ontology`): Almacena términos de Gene Ontology (`termId`, `name`, `synonyms`, `parentRelations`).
-    - `MeshTermCollection` (`mesh_ontology`): Almacena nodos de la ontología MeSH (`meshId`, `name`, `synonyms`, `parents`, `categories`).
+    - `MeshTermCollection` (`mesh_ontology`): Almacena nodos de la ontología MeSH (`meshId`, `meshUi`, `name`, `synonyms`, `parents`, `categories`).
 
 ### 6.2. Mensajería Asíncrona (RabbitMQ)
 - **Conector:** SmallRye Reactive Messaging RabbitMQ (`quarkus-messaging-rabbitmq`).
@@ -176,7 +176,7 @@ Configuradas en `src/main/resources/application.properties`:
 
 ### APIs Biológicas Externas
 - **EBI QuickGO (`ebi-api`, `https://www.ebi.ac.uk/QuickGO/services/ontology/go/terms`):** Consulta detalles de términos GO y rutas hacia las raíces (`GO:0008150;GO:0003674;GO:0005575`) en JSON (`GeneOntologyHttpClient` -> `QueryGO` -> `GOAdapter`).
-- **NCBI E-utilities MeSH (`ncbi-api`, `https://eutils.ncbi.nlm.nih.gov/entrez/eutils`):** Consulta `esearch.fcgi` y `esummary.fcgi` para la base `mesh` en XML/JAXB usando `DoctypeRemovalFilter` para sanitizar declaraciones `DOCTYPE` (`MeshOntologyHttpClient` -> `QueryMesh` -> `MeshAdapter`).
+- **NCBI E-utilities MeSH (`ncbi-api`, `https://eutils.ncbi.nlm.nih.gov/entrez/eutils`):** Consulta `esearch.fcgi` y `esummary.fcgi` para la base `mesh` en formato JSON (`retmode=json`) deserializado con Jackson (`MeshOntologyHttpClient` -> `QueryMesh` -> `MeshAdapter`).
 
 ---
 

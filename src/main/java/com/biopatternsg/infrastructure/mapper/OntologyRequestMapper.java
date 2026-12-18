@@ -46,7 +46,10 @@ public final class OntologyRequestMapper {
                 .id(request.id())
                 .name(request.name())
                 .symbol(request.symbol())
+                .hgncId(request.hgncId())
+                .uniprotId(request.uniprotId())
                 .synonyms(safeList(request.synonyms()))
+                .identifiers(safeList(request.identifiers()))
                 .build();
     }
 

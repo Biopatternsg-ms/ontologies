@@ -38,20 +38,29 @@ class MeshTermMapperTest {
     @Test
     void mapsCollectionAndModelWithNullListsNormalizedToEmpty() {
         MeshTermCollection entity = new MeshTermCollection();
-        entity.setMeshId("D002784");
+        entity.setMeshId("68002784");
+        entity.setMeshUi("D002784");
         entity.setName("Cholesterol");
         entity.setCategories(Map.of("PROTEIN", false));
 
         MeshInfo model = MeshTermMapper.collectionToModel(entity);
         assertNotNull(model);
-        assertEquals("D002784", model.getMeshId());
+        assertEquals("68002784", model.getMeshId());
+        assertEquals("D002784", model.getMeshUi());
         assertEquals("Cholesterol", model.getName());
         assertTrue(model.getSynonyms().isEmpty());
         assertTrue(model.getParents().isEmpty());
 
         MeshTermCollection roundTrip = MeshTermMapper.modelToCollection(
-                MeshInfo.builder().meshId("D002784").name("Cholesterol").synonyms(List.of("cholesterin")).build()
+                MeshInfo.builder()
+                        .meshId("68002784")
+                        .meshUi("D002784")
+                        .name("Cholesterol")
+                        .synonyms(List.of("cholesterin"))
+                        .build()
         );
+        assertEquals("68002784", roundTrip.getMeshId());
+        assertEquals("D002784", roundTrip.getMeshUi());
         assertEquals(List.of("cholesterin"), roundTrip.getSynonyms());
         assertTrue(roundTrip.getParents().isEmpty());
     }

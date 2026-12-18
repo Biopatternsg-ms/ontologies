@@ -17,6 +17,7 @@ package com.biopatternsg.application.usecase;
 
 import com.biopatternsg.application.services.BiologicalObjectNameResolver;
 import com.biopatternsg.application.services.BiologicalObjectsService;
+import com.biopatternsg.application.services.MeshIdentifierResolver;
 import com.biopatternsg.application.services.MeshOntologyService;
 import com.biopatternsg.domain.model.mesh.BiologicalObject;
 import com.biopatternsg.domain.model.mesh.MeshInfo;
@@ -32,10 +33,8 @@ import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -53,35 +52,92 @@ public class BuildMeshOntologyTreeUseCase implements BuildMeshOntologyTree {
             return;
         }
 
-        Optional<String> effectiveNameOpt = BiologicalObjectNameResolver.resolveEffectiveName(biologicalObject);
-        if (effectiveNameOpt.isEmpty()) {
-            log.warn("Skipping building tree mesh for biologicalObject id={}: name and symbol are null or blank",
+        Optional<String> meshUiOpt = MeshIdentifierResolver.extractMeshUi(biologicalObject);
+        if (meshUiOpt.isEmpty()) {
+            log.warn("Skipping building tree mesh for biologicalObject id={}: no valid MESH identifier found",
                     LogSanitizer.sanitize(biologicalObject.getId()));
             return;
         }
 
-        String effectiveName = effectiveNameOpt.get();
-        String safeEffectiveName = LogSanitizer.sanitize(effectiveName);
-        if (isSavedName(effectiveName)) {
-            log.info("Mesh tree for {} already exists, skipping external lookup", safeEffectiveName);
+        String extractedMeshUi = meshUiOpt.get();
+        String safeMeshUi = LogSanitizer.sanitize(extractedMeshUi);
+        Optional<MeshInfo> existingByUi = meshOntologyRepository.findByMeshUi(extractedMeshUi);
+        if (existingByUi.isPresent()) {
+            String existingMeshId = existingByUi.get().getMeshId();
+            log.info("Mesh tree for meshUi={} already exists (meshId={}), skipping external lookup",
+                    safeMeshUi, LogSanitizer.sanitize(existingMeshId));
+            biologicalObjectsService.updateMeshId(biologicalObject.getId(), existingMeshId);
             return;
         }
 
-        log.info("Start building tree mesh: {}", safeEffectiveName);
+        log.info("Start building tree mesh for meshUi={}", safeMeshUi);
 
-        List<String> meshTermIds = meshOntologyService.getMeshTermIds(effectiveName);
-        Optional<MeshInfo> matchTermOptional = findFirstMatchTerm(meshTermIds, biologicalObject.getSynonyms(), effectiveName);
-        if (matchTermOptional.isEmpty()) {
-            log.info("No match term found for {}", safeEffectiveName);
+        Optional<String> uidOpt = resolveFirstMeshUid(extractedMeshUi);
+        if (uidOpt.isEmpty()) {
+            log.info("No MeSH UID found in NCBI for meshUi={}", safeMeshUi);
             return;
         }
 
-        MeshInfo matchTerm = matchTermOptional.get();
-        saveMeshTerm(matchTerm);
-        biologicalObjectsService.updateMeshId(biologicalObject.getId(), matchTerm.getMeshId());
-        saveAncestorTree(matchTerm);
+        String uid = uidOpt.get();
+        String safeUid = LogSanitizer.sanitize(uid);
+        if (isSavedTerm(uid)) {
+            log.info("Mesh term meshId={} already exists for meshUi={}, updating biological object",
+                    safeUid, safeMeshUi);
+            biologicalObjectsService.updateMeshId(biologicalObject.getId(), uid);
+            return;
+        }
 
-        log.info("End building tree mesh: {}", safeEffectiveName);
+        SummaryMesh summary = meshOntologyService.getSummarySynonyms(uid);
+        MeshInfo rootMeshInfo = buildRootMeshInfo(biologicalObject, uid, summary);
+
+        saveMeshTerm(rootMeshInfo);
+        biologicalObjectsService.updateMeshId(biologicalObject.getId(), uid);
+        saveAncestorTree(rootMeshInfo);
+
+        log.info("End building tree mesh for meshUi={} (meshId={})", safeMeshUi, safeUid);
+    }
+
+    private Optional<String> resolveFirstMeshUid(String meshUi) {
+        List<String> meshTermIds = meshOntologyService.getMeshTermIds(meshUi);
+        if (meshTermIds == null || meshTermIds.isEmpty()) {
+            return Optional.empty();
+        }
+        String firstUid = meshTermIds.getFirst();
+        if (firstUid == null || firstUid.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(firstUid.trim());
+    }
+
+    private String resolveMeshUi(SummaryMesh summary, String fallbackMeshUi) {
+        if (summary != null && summary.getMeshUi() != null && !summary.getMeshUi().isBlank()) {
+            return summary.getMeshUi().trim();
+        }
+        return fallbackMeshUi;
+    }
+
+    private String resolveRootName(BiologicalObject biologicalObject, SummaryMesh summary, String fallbackUid) {
+        Optional<String> effectiveName = BiologicalObjectNameResolver.resolveEffectiveName(biologicalObject);
+        if (effectiveName.isPresent()) {
+            return effectiveName.get();
+        }
+        List<String> synonyms = safeList(summary == null ? null : summary.getMeshSynonyms());
+        return synonyms.isEmpty() ? fallbackUid : synonyms.getFirst();
+    }
+
+    private MeshInfo buildRootMeshInfo(BiologicalObject biologicalObject, String uid, SummaryMesh summary) {
+        String fallbackMeshUi = MeshIdentifierResolver.extractMeshUi(biologicalObject).orElse(null);
+        String resolvedMeshUi = resolveMeshUi(summary, fallbackMeshUi);
+        String displayName = resolveRootName(biologicalObject, summary, uid);
+        List<String> parents = safeList(summary == null ? null : summary.getParents());
+        List<String> synonyms = safeList(summary == null ? null : summary.getMeshSynonyms());
+        return MeshInfo.builder()
+                .meshId(uid)
+                .meshUi(resolvedMeshUi)
+                .name(displayName)
+                .synonyms(synonyms)
+                .parents(parents)
+                .build();
     }
 
     private void saveAncestorTree(MeshInfo rootMatch) {
@@ -108,60 +164,29 @@ public class BuildMeshOntologyTreeUseCase implements BuildMeshOntologyTree {
     }
 
     private MeshInfo buildAncestorMeshInfo(String termId, SummaryMesh summary) {
-        List<String> parents = summary.getParents().stream().toList();
-        List<String> synonyms = summary.getMeshSynonyms().stream().toList();
+        List<String> parents = safeList(summary == null ? null : summary.getParents());
+        List<String> synonyms = safeList(summary == null ? null : summary.getMeshSynonyms());
         String name = synonyms.isEmpty() ? termId : synonyms.getFirst();
         List<String> remainingSynonyms = synonyms.size() > 1
                 ? synonyms.subList(1, synonyms.size())
                 : Collections.emptyList();
+        String meshUi = summary == null ? null : summary.getMeshUi();
 
         return MeshInfo.builder()
                 .meshId(termId)
+                .meshUi(meshUi)
                 .name(name)
                 .parents(parents)
                 .synonyms(remainingSynonyms)
                 .build();
     }
 
+    private List<String> safeList(Set<String> values) {
+        return values == null ? List.of() : values.stream().toList();
+    }
+
     private void saveMeshTerm(MeshInfo meshInfo) {
         meshOntologyRepository.save(meshInfo);
-    }
-
-    private Optional<MeshInfo> findFirstMatchTerm(List<String> meshTermIds, List<String> biologicalObjectsSynonyms, String name) {
-        for (String termId : meshTermIds) {
-            SummaryMesh summary = meshOntologyService.getSummarySynonyms(termId);
-            List<String> synonyms = summary.getMeshSynonyms().stream().toList();
-            if (containSynonym(synonyms, biologicalObjectsSynonyms)) {
-                return Optional.of(
-                        MeshInfo.builder()
-                                .meshId(termId)
-                                .name(name)
-                                .synonyms(synonyms)
-                                .parents(summary.getParents().stream().toList())
-                                .build()
-                );
-            }
-        }
-        return Optional.empty();
-    }
-
-    private boolean isSavedName(String name) {
-        return meshOntologyRepository.findByName(name).isPresent();
-    }
-
-    private boolean containSynonym(List<String> synonyms, List<String> biologicalObjectSynonym) {
-        if (synonyms == null || biologicalObjectSynonym == null) {
-            return false;
-        }
-        Set<String> lowerCaseBOSynonyms = biologicalObjectSynonym.stream()
-                .filter(Objects::nonNull)
-                .map(it -> it.toLowerCase().replaceAll("[\\s\\-_]+", ""))
-                .collect(Collectors.toSet());
-
-        return synonyms.stream()
-                .filter(Objects::nonNull)
-                .map(it -> it.toLowerCase().replaceAll("[\\s\\-_]+", ""))
-                .anyMatch(lowerCaseBOSynonyms::contains);
     }
 
     private boolean isSavedTerm(String term) {

@@ -27,6 +27,7 @@ import java.util.Set;
 @NoArgsConstructor
 @AllArgsConstructor
 public class SummaryMesh {
+    private String meshUi;
     private Set<String> parents;
     private Set<String> meshSynonyms;
 }

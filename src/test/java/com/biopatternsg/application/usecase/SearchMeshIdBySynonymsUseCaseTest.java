@@ -44,6 +44,11 @@ class SearchMeshIdBySynonymsUseCaseTest {
         }
 
         @Override
+        public Optional<MeshInfo> findByMeshUi(String meshUi) {
+            return Optional.empty();
+        }
+
+        @Override
         public Optional<MeshInfo> findByName(String name) {
             return Optional.empty();
         }

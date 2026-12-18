@@ -20,6 +20,6 @@ import com.biopatternsg.domain.model.mesh.SummaryMesh;
 import java.util.List;
 
 public interface QueryMesh {
-    List<String> getTermIds(String biologicalObjectName);
+    List<String> getTermIds(String meshUi);
     SummaryMesh getSummarySynonyms(String meshTermId);
 }

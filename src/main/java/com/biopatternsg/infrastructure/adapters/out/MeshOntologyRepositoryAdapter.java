@@ -46,6 +46,11 @@ public class MeshOntologyRepositoryAdapter implements MeshOntologyRepository, Pa
     }
 
     @Override
+    public Optional<MeshInfo> findByMeshUi(String meshUi) {
+        return find("{meshUi: ?1}", meshUi).firstResultOptional().map(MeshTermMapper::collectionToModel);
+    }
+
+    @Override
     public Optional<MeshInfo> findByName(String name) {
         return find("{name: ?1}", name).firstResultOptional().map(MeshTermMapper::collectionToModel);
     }

@@ -16,104 +16,80 @@
 package com.biopatternsg.infrastructure.external_services.dto.mesh;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import io.quarkus.runtime.annotations.RegisterForReflection;
-import jakarta.xml.bind.annotation.XmlAccessType;
-import jakarta.xml.bind.annotation.XmlAccessorType;
-import jakarta.xml.bind.annotation.XmlAnyElement;
-import jakarta.xml.bind.annotation.XmlAttribute;
-import jakarta.xml.bind.annotation.XmlElement;
-import jakarta.xml.bind.annotation.XmlMixed;
-import jakarta.xml.bind.annotation.XmlRootElement;
-import lombok.Getter;
-import lombok.Setter;
-import lombok.ToString;
-import org.w3c.dom.Element;
+import com.fasterxml.jackson.databind.JsonNode;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
-@RegisterForReflection
 @JsonIgnoreProperties(ignoreUnknown = true)
-@XmlRootElement(name = "eSummaryResult")
-@XmlAccessorType(XmlAccessType.FIELD)
-@Getter
-@Setter
-@ToString
-public class ESummaryResult {
-    @XmlElement(name = "DocSum")
-    private DocSum docSum;
+public record ESummaryResult(JsonNode result) {
 
-    @XmlAccessorType(XmlAccessType.FIELD)
-    @Getter
-    @Setter
-    @ToString
-    public static class DocSum {
-        @XmlElement(name = "Id")
-        private String id;
-
-        @XmlElement(name = "Item")
-        private List<Item> items;
+    public Set<String> extractMeshTerms(String meshTermId) {
+        JsonNode termNode = findTermNode(meshTermId);
+        if (termNode == null) {
+            return Collections.emptySet();
+        }
+        JsonNode termsNode = termNode.get("ds_meshterms");
+        if (termsNode == null || !termsNode.isArray()) {
+            return Collections.emptySet();
+        }
+        Set<String> terms = new LinkedHashSet<>();
+        for (JsonNode term : termsNode) {
+            if (term != null && !term.isNull()) {
+                String text = term.asText("").trim();
+                if (!text.isEmpty()) {
+                    terms.add(text);
+                }
+            }
+        }
+        return terms;
     }
 
-    @XmlAccessorType(XmlAccessType.FIELD)
-    @Getter
-    @Setter
-    @ToString
-    public static class Item {
-        @XmlAttribute(name = "Name")
-        private String name;
-
-        @XmlAttribute(name = "Type")
-        private String type;
-
-        @XmlAnyElement(lax = true)
-        @XmlMixed
-        private List<Object> content = new ArrayList<>();
-
-        public List<String> getValuesBySubItemName(String subItemName) {
-            List<String> values = new ArrayList<>();
-            if (content == null || subItemName == null) {
-                return values;
-            }
-            for (Object obj : content) {
-                if (obj instanceof Element element) {
-                    collectMatchingSubItemValues(element, subItemName, values);
-                }
-            }
-            return values;
+    public Set<String> extractParents(String meshTermId) {
+        JsonNode termNode = findTermNode(meshTermId);
+        if (termNode == null) {
+            return Collections.emptySet();
         }
-
-        public List<String> getValuesBySubItemNameOrText(String subItemName) {
-            List<String> values = new ArrayList<>();
-            if (content == null) {
-                return values;
-            }
-            for (Object obj : content) {
-                if (obj instanceof Element element) {
-                    var children = element.getElementsByTagName("Item");
-                    if (children.getLength() == 0) {
-                        addTrimmedText(element.getTextContent(), values);
-                    } else if (subItemName != null) {
-                        collectMatchingSubItemValues(element, subItemName, values);
-                    }
-                }
-            }
-            return values;
+        JsonNode idxLinksNode = termNode.get("ds_idxlinks");
+        if (idxLinksNode == null || !idxLinksNode.isArray()) {
+            return Collections.emptySet();
         }
-
-        private void collectMatchingSubItemValues(Element element, String subItemName, List<String> values) {
-            var children = element.getElementsByTagName("Item");
-            for (int i = 0; i < children.getLength(); i++) {
-                if (children.item(i) instanceof Element child && subItemName.equals(child.getAttribute("Name"))) {
-                    addTrimmedText(child.getTextContent(), values);
-                }
+        Set<String> parents = new LinkedHashSet<>();
+        for (JsonNode link : idxLinksNode) {
+            if (link == null || link.isNull()) {
+                continue;
+            }
+            JsonNode parentNode = link.get("parent");
+            if (parentNode == null || parentNode.isNull()) {
+                continue;
+            }
+            String parentId = parentNode.asText("").trim();
+            if (!parentId.isEmpty() && !"0".equals(parentId)) {
+                parents.add(parentId);
             }
         }
+        return parents;
+    }
 
-        private void addTrimmedText(String text, List<String> values) {
-            if (text != null) {
-                values.add(text.trim());
-            }
+    public String extractMeshUi(String meshTermId) {
+        JsonNode termNode = findTermNode(meshTermId);
+        if (termNode == null) {
+            return null;
         }
+        JsonNode meshUiNode = termNode.get("ds_meshui");
+        if (meshUiNode == null || meshUiNode.isNull()) {
+            return null;
+        }
+        String value = meshUiNode.asText("").trim();
+        return value.isEmpty() ? null : value;
+    }
+
+    private JsonNode findTermNode(String meshTermId) {
+        if (result == null || !result.isObject() || meshTermId == null || meshTermId.isBlank()) {
+            return null;
+        }
+        JsonNode node = result.get(meshTermId);
+        return (node != null && node.isObject()) ? node : null;
     }
 }
