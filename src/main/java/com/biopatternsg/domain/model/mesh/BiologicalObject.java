@@ -30,6 +30,10 @@ public class BiologicalObject {
     private String id;
     private String name;
     private String symbol;
+    private String hgncId;
+    private String uniprotId;
     private List<String> synonyms;
+    private List<String> identifiers;
+
 }
 

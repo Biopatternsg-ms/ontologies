@@ -31,6 +31,7 @@ public final class MeshTermMapper {
         }
         return MeshInfo.builder()
                 .meshId(entity.getMeshId())
+                .meshUi(entity.getMeshUi())
                 .name(entity.getName())
                 .synonyms(safeList(entity.getSynonyms()))
                 .parents(safeList(entity.getParents()))
@@ -44,6 +45,7 @@ public final class MeshTermMapper {
         }
         MeshTermCollection entity = new MeshTermCollection();
         entity.setMeshId(model.getMeshId());
+        entity.setMeshUi(model.getMeshUi());
         entity.setName(model.getName());
         entity.setSynonyms(safeList(model.getSynonyms()));
         entity.setParents(safeList(model.getParents()));

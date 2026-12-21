@@ -48,6 +48,11 @@ class CheckMeshTermTypeUseCaseTest {
         }
 
         @Override
+        public Optional<MeshInfo> findByMeshUi(String meshUi) {
+            return Optional.empty();
+        }
+
+        @Override
         public Optional<MeshInfo> findByName(String name) {
             return store.values().stream().filter(t -> Objects.equals(t.getName(), name)).findFirst();
         }

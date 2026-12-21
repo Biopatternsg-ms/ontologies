@@ -24,6 +24,7 @@ import java.util.Optional;
 public interface MeshOntologyRepository {
     void save(MeshInfo meshInfo);
     Optional<MeshInfo> findByMeshId(String meshId);
+    Optional<MeshInfo> findByMeshUi(String meshUi);
     Optional<MeshInfo> findByName(String name);
     Optional<MeshInfo> findBySynonyms(List<String> synonyms);
     Optional<MeshInfo> findBySynonymsCaseInsensitive(List<String> synonyms);

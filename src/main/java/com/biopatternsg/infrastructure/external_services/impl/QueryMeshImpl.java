@@ -26,13 +26,16 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 @Slf4j
 @ApplicationScoped
 public class QueryMeshImpl implements QueryMesh {
+
+    private static final String MESH_DB = "mesh";
+    private static final String RETMODE_JSON = "json";
+    private static final int ESEARCH_RETMAX = 1;
+    private static final String NCBI_TOOL = "biomed3";
+    private static final long THROTTLE_MILLIS = 500L;
 
     private final MeshOntologyHttpClient meshHttpClient;
 
@@ -40,69 +43,42 @@ public class QueryMeshImpl implements QueryMesh {
         this.meshHttpClient = meshHttpClient;
     }
 
-    //TODO: Agregar lib de reciliencia
     @Override
-    public List<String> getTermIds(String biologicalObjectName) {
-        try {
-            Thread.sleep(500);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while throttling NCBI MeSH search", e);
-        }
-
+    public List<String> getTermIds(String meshUi) {
+        throttleRequest();
         ESearchResult result = meshHttpClient.search(
-                "mesh",
-                biologicalObjectName,
-                10,
-                "biomed3"
-            );
-
-        if (result == null || result.getIdList() == null || result.getIdList().getIds() == null) {
-            return Collections.emptyList();
-        }
-
-        return result.getIdList().getIds();
+                MESH_DB,
+                meshUi,
+                RETMODE_JSON,
+                ESEARCH_RETMAX,
+                NCBI_TOOL
+        );
+        return result == null ? List.of() : result.getIdList();
     }
 
     @Override
     public SummaryMesh getSummarySynonyms(String meshTermId) {
-        try {
-            Thread.sleep(500);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while throttling NCBI MeSH search", e);
-        }
-
-        ESummaryResult result = meshHttpClient.summary("mesh", meshTermId);
-
-        if (result == null || result.getDocSum() == null || result.getDocSum().getItems() == null) {
+        throttleRequest();
+        ESummaryResult result = meshHttpClient.summary(MESH_DB, meshTermId, RETMODE_JSON);
+        if (result == null) {
             return SummaryMesh.builder()
                     .parents(Collections.emptySet())
                     .meshSynonyms(Collections.emptySet())
                     .build();
         }
-
-        Set<String> allParents = result.getDocSum().getItems().stream()
-                .filter(Objects::nonNull)
-                .filter(it -> "DS_IdxLinks".equals(it.getName()))
-                .flatMap(it -> it.getValuesBySubItemName("Parent").stream())
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-
-        Set<String> itemsIds = result.getDocSum().getItems().stream()
-                .filter(Objects::nonNull)
-                .filter(it -> "DS_MeshTerms".equals(it.getName()))
-                .flatMap(it -> it.getValuesBySubItemNameOrText("string").stream())
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-
         return SummaryMesh.builder()
-                .parents(allParents)
-                .meshSynonyms(itemsIds)
+                .meshUi(result.extractMeshUi(meshTermId))
+                .parents(result.extractParents(meshTermId))
+                .meshSynonyms(result.extractMeshTerms(meshTermId))
                 .build();
     }
 
-
-
-
+    private void throttleRequest() {
+        try {
+            Thread.sleep(THROTTLE_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while throttling NCBI MeSH request", e);
+        }
+    }
 }

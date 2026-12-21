@@ -16,6 +16,7 @@
 package com.biopatternsg.application.usecase;
 
 import com.biopatternsg.application.services.BiologicalObjectNameResolver;
+import com.biopatternsg.application.services.MeshIdentifierResolver;
 import com.biopatternsg.domain.model.mesh.BiologicalObject;
 import com.biopatternsg.domain.model.mesh.MeshInfo;
 import com.biopatternsg.domain.port.in.SendBiologicalObjectToQueue;
@@ -44,20 +45,38 @@ public class SendBiologicalObjectToQueueUseCase implements SendBiologicalObjectT
             return;
         }
 
-        Optional<String> effectiveNameOpt = BiologicalObjectNameResolver.resolveEffectiveName(biologicalObject);
-        if (effectiveNameOpt.isEmpty()) {
-            log.warn("Skipping queue dispatch for biologicalObject id={}: name and symbol are null or blank",
+        Optional<String> meshUiOpt = MeshIdentifierResolver.extractMeshUi(biologicalObject);
+        if (meshUiOpt.isEmpty()) {
+            log.warn("Skipping queue dispatch for biologicalObject id={}: no valid MESH identifier found",
                     LogSanitizer.sanitize(biologicalObject.getId()));
             return;
         }
 
-        String effectiveName = effectiveNameOpt.get();
-        if (isSavedName(effectiveName) || isSavedSynonyms(biologicalObject.getSynonyms())) {
-            log.info("Mesh tree for {} already exists", LogSanitizer.sanitize(effectiveName));
+        String meshUi = meshUiOpt.get();
+        if (isSavedMeshUi(meshUi)) {
+            log.info("Mesh tree for meshUi={} already exists, skipping queue dispatch",
+                    LogSanitizer.sanitize(meshUi));
+            return;
+        }
+
+        Optional<String> effectiveNameOpt = BiologicalObjectNameResolver.resolveEffectiveName(biologicalObject);
+        if (effectiveNameOpt.isPresent() && isSavedName(effectiveNameOpt.get())) {
+            log.info("Mesh tree for {} already exists, skipping queue dispatch",
+                    LogSanitizer.sanitize(effectiveNameOpt.get()));
+            return;
+        }
+
+        if (isSavedSynonyms(biologicalObject.getSynonyms())) {
+            log.info("Mesh tree for meshUi={} already exists by synonyms, skipping queue dispatch",
+                    LogSanitizer.sanitize(meshUi));
             return;
         }
 
         meshRabbitSender.senderBiologicalObject(biologicalObject);
+    }
+
+    private boolean isSavedMeshUi(String meshUi) {
+        return meshOntologyRepository.findByMeshUi(meshUi).isPresent();
     }
 
     private boolean isSavedSynonyms(List<String> synonyms) {

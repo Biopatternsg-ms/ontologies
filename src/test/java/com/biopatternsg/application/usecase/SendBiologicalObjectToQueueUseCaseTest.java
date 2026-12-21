@@ -32,7 +32,7 @@ class SendBiologicalObjectToQueueUseCaseTest {
 
     @Test
     void executeResolvesSymbolWithoutMutatingBiologicalObjectAndDispatches() {
-        var repo = new InMemoryMeshRepo(Optional.empty());
+        var repo = new InMemoryMeshRepo(Optional.empty(), Optional.empty());
         var sender = new RecordingQueueSender();
         var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender);
 
@@ -41,22 +41,67 @@ class SendBiologicalObjectToQueueUseCaseTest {
                 .name("   ")
                 .symbol("  TP53  ")
                 .synonyms(List.of("p53"))
+                .identifiers(List.of("HGNC:11998", "MESH:D016159"))
                 .build();
 
         useCase.execute(obj);
 
         assertEquals("   ", obj.getName());
+        assertEquals("D016159", repo.lastQueriedMeshUi);
         assertEquals("TP53", repo.lastQueriedName);
         assertEquals(obj, sender.dispatched);
     }
 
     @Test
-    void executeSkipsDispatchWhenResolvedNameAlreadyExists() {
-        var repo = new InMemoryMeshRepo(Optional.of(MeshInfo.builder().meshId("D016159").name("TP53").build()));
+    void executeSkipsDispatchWhenMissingOrMalformedMeshIdentifier() {
+        var repo = new InMemoryMeshRepo(Optional.empty(), Optional.empty());
         var sender = new RecordingQueueSender();
         var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender);
 
-        BiologicalObject obj = BiologicalObject.builder().id("1").symbol("TP53").build();
+        useCase.execute(null);
+        useCase.execute(BiologicalObject.builder()
+                .id("1")
+                .symbol("TP53")
+                .identifiers(List.of("HGNC:11998", "MESH:", "MESH:   "))
+                .build());
+
+        assertNull(sender.dispatched);
+    }
+
+    @Test
+    void executeSkipsDispatchWhenMeshUiAlreadyExists() {
+        var repo = new InMemoryMeshRepo(
+                Optional.of(MeshInfo.builder().meshId("68016159").meshUi("D016159").name("TP53").build()),
+                Optional.empty()
+        );
+        var sender = new RecordingQueueSender();
+        var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender);
+
+        BiologicalObject obj = BiologicalObject.builder()
+                .id("1")
+                .symbol("TP53")
+                .identifiers(List.of("MESH:D016159"))
+                .build();
+        useCase.execute(obj);
+
+        assertNull(sender.dispatched);
+        assertEquals("D016159", repo.lastQueriedMeshUi);
+    }
+
+    @Test
+    void executeSkipsDispatchWhenResolvedNameAlreadyExists() {
+        var repo = new InMemoryMeshRepo(
+                Optional.empty(),
+                Optional.of(MeshInfo.builder().meshId("68016159").name("TP53").build())
+        );
+        var sender = new RecordingQueueSender();
+        var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender);
+
+        BiologicalObject obj = BiologicalObject.builder()
+                .id("1")
+                .symbol("TP53")
+                .identifiers(List.of("MESH:D016159"))
+                .build();
         useCase.execute(obj);
 
         assertNull(sender.dispatched);
@@ -72,10 +117,13 @@ class SendBiologicalObjectToQueueUseCaseTest {
     }
 
     private static class InMemoryMeshRepo implements MeshOntologyRepository {
+        private final Optional<MeshInfo> byMeshUiResult;
         private final Optional<MeshInfo> byNameResult;
+        String lastQueriedMeshUi;
         String lastQueriedName;
 
-        InMemoryMeshRepo(Optional<MeshInfo> byNameResult) {
+        InMemoryMeshRepo(Optional<MeshInfo> byMeshUiResult, Optional<MeshInfo> byNameResult) {
+            this.byMeshUiResult = byMeshUiResult;
             this.byNameResult = byNameResult;
         }
 
@@ -84,6 +132,12 @@ class SendBiologicalObjectToQueueUseCaseTest {
 
         @Override
         public Optional<MeshInfo> findByMeshId(String meshId) { return Optional.empty(); }
+
+        @Override
+        public Optional<MeshInfo> findByMeshUi(String meshUi) {
+            this.lastQueriedMeshUi = meshUi;
+            return byMeshUiResult;
+        }
 
         @Override
         public Optional<MeshInfo> findByName(String name) {

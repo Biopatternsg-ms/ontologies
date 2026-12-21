@@ -17,30 +17,34 @@ package com.biopatternsg.infrastructure.clients.external_clients;
 
 import com.biopatternsg.infrastructure.external_services.dto.mesh.ESearchResult;
 import com.biopatternsg.infrastructure.external_services.dto.mesh.ESummaryResult;
-import jakarta.ws.rs.*;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
-import org.eclipse.microprofile.rest.client.annotation.RegisterProvider;
 
 @RegisterRestClient(configKey = "ncbi-api")
-@RegisterProvider(DoctypeRemovalFilter.class)
+@Produces(MediaType.APPLICATION_JSON)
+@Consumes(MediaType.APPLICATION_JSON)
 public interface MeshOntologyHttpClient {
 
     @GET
     @Path("/esearch.fcgi")
-    @Produces({MediaType.APPLICATION_XML, "text/xml"})
     ESearchResult search(
-        @QueryParam("db") String db,
-        @QueryParam("term") String term,
-        @QueryParam("retmax") int retmax,
-        @QueryParam("tool") String tool
+            @QueryParam("db") String db,
+            @QueryParam("term") String term,
+            @QueryParam("retmode") String retmode,
+            @QueryParam("retmax") int retmax,
+            @QueryParam("tool") String tool
     );
 
     @GET
-    @Path("esummary.fcgi")
-    @Produces({MediaType.APPLICATION_XML, "text/xml"})
+    @Path("/esummary.fcgi")
     ESummaryResult summary(
-        @QueryParam("db") String db,
-        @QueryParam("id") String id
+            @QueryParam("db") String db,
+            @QueryParam("id") String id,
+            @QueryParam("retmode") String retmode
     );
 }

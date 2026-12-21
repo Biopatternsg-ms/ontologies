@@ -1,30 +1,30 @@
 # SendBiologicalObjectToQueueUseCase
 
 ## 1. Business Problem and Purpose
-Constructing MeSH ontology trees requires rate-limited XML calls against NCBI E-utilities, which would block HTTP callers if executed synchronously. This use case acts as the ingestion gatekeeper: it validates and normalizes an incoming `BiologicalObject`, checks whether a corresponding MeSH term is already stored in `mesh_ontology`, and enqueues only unseen objects to RabbitMQ for asynchronous tree construction.
+Constructing MeSH ontology trees requires rate-limited JSON calls against NCBI E-utilities, which would block HTTP callers if executed synchronously. This use case acts as the ingestion gatekeeper: it validates that an incoming `BiologicalObject` carries a valid `MESH:<code>` identifier, checks whether the corresponding MeSH term is already stored in `mesh_ontology` (by `meshUi`, effective `name`, or `synonyms`), and enqueues only eligible unseen objects to RabbitMQ for asynchronous tree construction.
 
 ## 2. Contracts
 - **Inbound Port:** `com.biopatternsg.domain.port.in.SendBiologicalObjectToQueue`
   - `void execute(BiologicalObject biologicalObject)`
 - **Outbound Ports:**
   - `com.biopatternsg.domain.port.out.repositories.MeshOntologyRepository`
+    - `Optional<MeshInfo> findByMeshUi(String meshUi)`
     - `Optional<MeshInfo> findByName(String name)`
     - `Optional<MeshInfo> findBySynonyms(List<String> synonyms)`
   - `com.biopatternsg.domain.port.out.producers.MeshQueueSender`
     - `void senderBiologicalObject(BiologicalObject biologicalObject)`
-- **Application Services:** None.
-- **Delivery Adapter:** `MeshOntologyController#buildTreeMesh` (`POST /mesh-ontology/mesh`, executed asynchronously via `CompletableFuture.runAsync(...)` with `202 Accepted`).
+- **Application Services & Pure Resolvers:**
+  - `com.biopatternsg.application.services.MeshIdentifierResolver`
+  - `com.biopatternsg.application.services.BiologicalObjectNameResolver`
+- **Delivery Adapter:** `MeshOntologyController#buildTreeMesh` (`POST /mesh-ontology/mesh`, accepting optional `hgncId`, `uniprotId`, and `identifiers`, executed asynchronously via `CompletableFuture.runAsync(...)` with `202 Accepted`).
 
 ## 3. Execution Flow
 1. Guard against a `null` `BiologicalObject`; if `null`, log a warning and return early.
-2. Normalize the primary lookup name:
-   - If `name` is `null` or blank, fall back to `symbol.trim()` when `symbol` is present and non-blank.
-   - If both `name` and `symbol` are `null` or blank, log a warning and skip queue dispatch.
-3. Check local existence in `mesh_ontology`:
-   - Query `meshOntologyRepository.findByName(biologicalObject.getName())`.
-   - If not found by name and `synonyms` is non-empty, query `meshOntologyRepository.findBySynonyms(biologicalObject.getSynonyms())`.
-4. If a matching MeSH entry already exists, log that the MeSH tree already exists and return early without enqueuing.
-5. Otherwise, publish the `BiologicalObject` to RabbitMQ via `meshRabbitSender.senderBiologicalObject(biologicalObject)` (`ncbi-out` -> `exchange-ncbi` / `mesh-queue`).
+2. Extract `meshUi` from `biologicalObject.getIdentifiers()` via `MeshIdentifierResolver.extractMeshUi(biologicalObject)`. If no valid `MESH:<code>` entry exists, log a sanitized warning (`LogSanitizer.sanitize(...)`) and skip queue dispatch.
+3. Check local existence in `mesh_ontology` by `meshUi` via `meshOntologyRepository.findByMeshUi(meshUi)`. If present, log a sanitized message and return early.
+4. If an effective name is resolved via `BiologicalObjectNameResolver.resolveEffectiveName(biologicalObject)`, check `meshOntologyRepository.findByName(effectiveName)`; if present, log safely and return early.
+5. If `synonyms` is non-empty, check `meshOntologyRepository.findBySynonyms(biologicalObject.getSynonyms())`; if present, log safely and return early.
+6. Otherwise, publish the `BiologicalObject` (preserving `identifiers`, `hgncId`, and `uniprotId`) to RabbitMQ via `meshRabbitSender.senderBiologicalObject(biologicalObject)` (`ncbi-out` -> `exchange-ncbi` / `mesh-queue`).
 
 ## 4. Sequence Diagram
 ```mermaid
@@ -35,26 +35,35 @@ sequenceDiagram
     participant Q as MeshQueueSender (RabbitMQ)
 
     C->>UC: execute(biologicalObject) [async]
-    alt biologicalObject is null or name & symbol blank
-        UC-->>C: return (logs warning)
-    else valid name/symbol
-        UC->>R: findByName(name)
+    alt biologicalObject is null or no valid MESH: identifier
+        UC-->>C: return (sanitized warn log)
+    else valid meshUi extracted
+        UC->>R: findByMeshUi(meshUi)
         R-->>UC: Optional<MeshInfo>
-        opt not found by name and synonyms present
-            UC->>R: findBySynonyms(synonyms)
-            R-->>UC: Optional<MeshInfo>
-        end
-        alt already exists in mesh_ontology
-            UC-->>C: return (logs already exists)
-        else not found
-            UC->>Q: senderBiologicalObject(biologicalObject)
-            Q-->>UC: void
-            UC-->>C: void
+        alt already exists by meshUi
+            UC-->>C: return (sanitized info log)
+        else not found by meshUi
+            opt effective name present
+                UC->>R: findByName(effectiveName)
+                R-->>UC: Optional<MeshInfo>
+            end
+            opt not found by name and synonyms present
+                UC->>R: findBySynonyms(synonyms)
+                R-->>UC: Optional<MeshInfo>
+            end
+            alt already exists by name or synonyms
+                UC-->>C: return (sanitized info log)
+            else unseen biological object
+                UC->>Q: senderBiologicalObject(biologicalObject)
+                Q-->>UC: void
+                UC-->>C: void
+            end
         end
     end
 ```
 
 ## 5. Exceptions, Caching, and Failure Scenarios
-- **Null / Blank Input Protection:** `null` payloads or objects lacking both `name` and `symbol` are safely skipped with a warning log instead of failing downstream queue consumers.
-- **Deduplication / Idempotency:** Existing MeSH records matched by exact `name` or `synonyms` prevent redundant RabbitMQ messages and NCBI calls.
+- **Missing / Malformed `MESH:` Identifier Protection:** Null payloads or objects lacking a valid `MESH:<code>` identifier are rejected at intake with a sanitized warning log, avoiding unnecessary RabbitMQ traffic and background aborts.
+- **Deduplication / Idempotency:** Existing MeSH records matched by `meshUi`, `name`, or `synonyms` prevent redundant RabbitMQ messages and NCBI calls.
+- **Backward Compatibility:** Incoming REST payloads omitting `identifiers`, `hgncId`, or `uniprotId` deserialize cleanly (with `identifiers` normalized to an empty list) and are skipped safely without throwing exceptions.
 - **Messaging Failures:** Any RabbitMQ emission error thrown by `MeshQueueSenderRabbitAdapter` is rethrown and caught/logged by the async worker in `MeshOntologyController#buildTreeMesh`.

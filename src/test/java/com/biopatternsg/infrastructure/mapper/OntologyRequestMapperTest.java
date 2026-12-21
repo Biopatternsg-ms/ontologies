@@ -53,7 +53,15 @@ class OntologyRequestMapperTest {
 
     @Test
     void requestToModelMapsMeshRequest() {
-        BuildMeshTreeRequest dto = new BuildMeshTreeRequest("1", "TP53", "TP53", List.of("p53"));
+        BuildMeshTreeRequest dto = new BuildMeshTreeRequest(
+                "1",
+                "TP53",
+                "TP53",
+                "HGNC:11998",
+                "P04637",
+                List.of("p53"),
+                List.of("HGNC:11998", "MESH:D016159")
+        );
 
         BiologicalObject model = OntologyRequestMapper.requestToModel(dto);
 
@@ -61,6 +69,22 @@ class OntologyRequestMapperTest {
         assertEquals("1", model.getId());
         assertEquals("TP53", model.getName());
         assertEquals("TP53", model.getSymbol());
+        assertEquals("HGNC:11998", model.getHgncId());
+        assertEquals("P04637", model.getUniprotId());
         assertEquals(List.of("p53"), model.getSynonyms());
+        assertEquals(List.of("HGNC:11998", "MESH:D016159"), model.getIdentifiers());
+    }
+
+    @Test
+    void requestToModelMapsMeshRequestWithOmittedOptionalFieldsSafely() {
+        BuildMeshTreeRequest dto = new BuildMeshTreeRequest("1", "TP53", "TP53", null, null, null, null);
+
+        BiologicalObject model = OntologyRequestMapper.requestToModel(dto);
+
+        assertNotNull(model);
+        assertNull(model.getHgncId());
+        assertNull(model.getUniprotId());
+        assertTrue(model.getSynonyms().isEmpty());
+        assertTrue(model.getIdentifiers().isEmpty());
     }
 }

@@ -32,8 +32,8 @@ public class MeshOntologyServiceImpl implements MeshOntologyService {
     private final MeshOntologyRepoWeb meshOntologyRepoWeb;
 
     @Override
-    public List<String> getMeshTermIds(String biologicalObjectName) {
-        return meshOntologyRepoWeb.getTermIds(biologicalObjectName);
+    public List<String> getMeshTermIds(String meshUi) {
+        return meshOntologyRepoWeb.getTermIds(meshUi);
     }
 
     @Override

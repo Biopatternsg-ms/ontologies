@@ -28,6 +28,7 @@ import java.util.Map;
 @MongoEntity(collection = "mesh_ontology")
 public class MeshTermCollection extends PanacheMongoEntity {
     private String meshId;
+    private String meshUi;
     private String name;
     private List<String> synonyms;
     private List<String> parents;

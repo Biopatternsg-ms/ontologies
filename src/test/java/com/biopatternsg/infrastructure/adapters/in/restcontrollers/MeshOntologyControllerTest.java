@@ -83,7 +83,9 @@ class MeshOntologyControllerTest {
     void shouldReturn202WithMessageResponseWhenBuildTreeMeshIsCalled() {
         MeshOntologyController controller = new MeshOntologyController(obj -> {}, synonyms -> Optional.empty(), createCheckTypePort(false), Runnable::run);
 
-        BuildMeshTreeRequest request = new BuildMeshTreeRequest("1", "TP53", "TP53", List.of("p53"));
+        BuildMeshTreeRequest request = new BuildMeshTreeRequest(
+                "1", "TP53", "TP53", "HGNC:11998", "P04637", List.of("p53"), List.of("MESH:D016159")
+        );
         Response response = controller.buildTreeMesh(request);
 
         assertEquals(Response.Status.ACCEPTED.getStatusCode(), response.getStatus());

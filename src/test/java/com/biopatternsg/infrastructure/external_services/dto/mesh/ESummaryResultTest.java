@@ -15,56 +15,77 @@
  */
 package com.biopatternsg.infrastructure.external_services.dto.mesh;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
 
-import javax.xml.parsers.DocumentBuilderFactory;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ESummaryResultTest {
 
-    @Test
-    void getValuesBySubItemNameHandlesNullContentAndNullSubItemName() {
-        ESummaryResult.Item item = new ESummaryResult.Item();
-        item.setContent(null);
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
-        assertTrue(item.getValuesBySubItemName("Parent").isEmpty());
-        assertTrue(item.getValuesBySubItemName(null).isEmpty());
-        assertTrue(item.getValuesBySubItemNameOrText("string").isEmpty());
+    @Test
+    void extractsTermsDeduplicatedNumericParentsAndMeshUiFromDynamicUidNode() throws Exception {
+        String json = """
+                {
+                  "header": { "type": "esummary", "version": "0.3" },
+                  "result": {
+                    "uids": ["68002784"],
+                    "68002784": {
+                      "uid": "68002784",
+                      "ds_meshterms": ["Cholesterol", "Epicholesterol"],
+                      "ds_idxlinks": [
+                        { "parent": 68002782, "treenum": "D04.210.500.247.222.284" },
+                        { "parent": 68013261, "treenum": "D04.210.500.247.808.197" },
+                        { "parent": 68013261, "treenum": "D10.570.938.208" },
+                        { "parent": 0, "treenum": "ZERO" },
+                        { "parent": null, "treenum": "NULL" }
+                      ],
+                      "ds_meshui": "D002784"
+                    }
+                  }
+                }
+                """;
+
+        ESummaryResult summary = objectMapper.readValue(json, ESummaryResult.class);
+
+        assertEquals(List.of("Cholesterol", "Epicholesterol"), summary.extractMeshTerms("68002784").stream().toList());
+        assertEquals(Set.of("68002782", "68013261"), summary.extractParents("68002784"));
+        assertEquals("D002784", summary.extractMeshUi("68002784"));
     }
 
     @Test
-    void getValuesBySubItemNameExtractsMatchingChildrenSafely() throws Exception {
-        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
-        Element wrapper = doc.createElement("Item");
-        Element match = doc.createElement("Item");
-        match.setAttribute("Name", "Parent");
-        match.setTextContent("  12345  ");
-        Element other = doc.createElement("Item");
-        other.setAttribute("Name", "Other");
-        other.setTextContent("ignored");
-        wrapper.appendChild(match);
-        wrapper.appendChild(other);
+    void handlesSupplementalConceptRecordWithoutIdxLinksOrTermsSafely() throws Exception {
+        String json = """
+                {
+                  "result": {
+                    "uids": ["67553219"],
+                    "67553219": {
+                      "uid": "67553219",
+                      "ds_meshui": "C553219"
+                    }
+                  }
+                }
+                """;
 
-        ESummaryResult.Item item = new ESummaryResult.Item();
-        item.setContent(List.of(wrapper));
+        ESummaryResult summary = objectMapper.readValue(json, ESummaryResult.class);
 
-        assertEquals(List.of("12345"), item.getValuesBySubItemName("Parent"));
+        assertTrue(summary.extractMeshTerms("67553219").isEmpty());
+        assertTrue(summary.extractParents("67553219").isEmpty());
+        assertEquals("C553219", summary.extractMeshUi("67553219"));
     }
 
     @Test
-    void getValuesBySubItemNameOrTextFallsBackToElementTextWhenNoChildItems() throws Exception {
-        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
-        Element leaf = doc.createElement("Item");
-        leaf.setTextContent("  Neoplasm  ");
+    void handlesMissingUidOrNullResultSafely() throws Exception {
+        ESummaryResult summary = objectMapper.readValue("{\"result\": {\"uids\": []}}", ESummaryResult.class);
 
-        ESummaryResult.Item item = new ESummaryResult.Item();
-        item.setContent(List.of(leaf));
-
-        assertEquals(List.of("Neoplasm"), item.getValuesBySubItemNameOrText("string"));
+        assertTrue(summary.extractMeshTerms("999").isEmpty());
+        assertTrue(summary.extractParents("999").isEmpty());
+        assertNull(summary.extractMeshUi("999"));
     }
 }

@@ -30,8 +30,8 @@ public class MeshAdapter implements MeshOntologyRepoWeb {
     private final QueryMesh queryMesh;
 
     @Override
-    public List<String> getTermIds(String biologicalObjectName) {
-        return queryMesh.getTermIds(biologicalObjectName);
+    public List<String> getTermIds(String meshUi) {
+        return queryMesh.getTermIds(meshUi);
     }
 
     @Override

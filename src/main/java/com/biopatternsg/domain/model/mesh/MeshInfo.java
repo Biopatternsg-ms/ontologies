@@ -31,6 +31,7 @@ import java.util.Map;
 @ToString
 public class MeshInfo {
     private String meshId;
+    private String meshUi;
     private String name;
     private List<String> synonyms;
     private List<String> parents;

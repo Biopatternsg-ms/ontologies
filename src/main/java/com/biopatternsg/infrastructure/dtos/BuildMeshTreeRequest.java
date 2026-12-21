@@ -21,6 +21,9 @@ public record BuildMeshTreeRequest(
         String id,
         String name,
         String symbol,
-        List<String> synonyms
+        String hgncId,
+        String uniprotId,
+        List<String> synonyms,
+        List<String> identifiers
 ) {
 }
