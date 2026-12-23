@@ -72,6 +72,28 @@ public record ESummaryResult(JsonNode result) {
         return parents;
     }
 
+    public Set<String> extractHeadingMappedToList(String meshTermId) {
+        JsonNode termNode = findTermNode(meshTermId);
+        if (termNode == null) {
+            return Collections.emptySet();
+        }
+        JsonNode headingMappedNode = termNode.get("ds_headingmappedtolist");
+        if (headingMappedNode == null || !headingMappedNode.isArray()) {
+            return Collections.emptySet();
+        }
+        Set<String> mappedParents = new LinkedHashSet<>();
+        for (JsonNode entry : headingMappedNode) {
+            if (entry == null || entry.isNull()) {
+                continue;
+            }
+            String parentId = entry.asText("").trim();
+            if (!parentId.isEmpty() && !"0".equals(parentId)) {
+                mappedParents.add(parentId);
+            }
+        }
+        return mappedParents;
+    }
+
     public String extractMeshUi(String meshTermId) {
         JsonNode termNode = findTermNode(meshTermId);
         if (termNode == null) {

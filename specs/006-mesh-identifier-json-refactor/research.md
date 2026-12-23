@@ -36,9 +36,9 @@
 - **Alternatives considered**:
   - Passing `retmode=json` hardcoded in `@Path`: Less clean than explicit `@QueryParam("retmode")` in MicroProfile REST Client.
 
-## 4. `MeshOntologyRepoWeb` and `MeshOntologyService` Port Signatures
+## 4. `MeshOntologyExternalPort` and `MeshOntologyService` Port Signatures
 
-- **Decision**: Keep `List<String> getTermIds(String meshUi)` and `SummaryMesh getSummarySynonyms(String meshTermId)` on `MeshOntologyRepoWeb`, `QueryMesh`, and `MeshOntologyService` (updating parameter naming from `biologicalObjectName` to `meshUi` for clarity), and take the first non-blank UID in `BuildMeshOntologyTreeUseCase`.
+- **Decision**: Keep `List<String> getTermIds(String meshUi)` and `SummaryMesh getSummarySynonyms(String meshTermId)` on `MeshOntologyExternalPort`, `QueryMesh`, and `MeshOntologyService` (updating parameter naming from `biologicalObjectName` to `meshUi` for clarity), and take the first non-blank UID in `BuildMeshOntologyTreeUseCase`.
 - **Rationale**: Preserves backward compatibility with `MeshAdapter` and existing test mocks while cleanly supporting the exact-ID JSON search flow (`retmax=1`, taking `meshTermIds.getFirst()`).
 - **Alternatives considered**:
   - Changing return type to `Optional<String> findMeshUid(String meshUi)`: Would require touching more intermediate signatures with no functional gain over taking the first element of `idlist`.

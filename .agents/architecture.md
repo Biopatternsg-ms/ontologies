@@ -36,8 +36,8 @@
 |   |         |                      APPLICATION                      |             |   |
 |   |         |                                                       |             |   |
 |   |         |   [Application Services & Use Cases]                  |             |   |
-|   |         |   - Services: GeneOntologyTermService,                |             |   |
-|   |         |     MeshOntologyService, BiologicalObjectsService     |             |   |
+|   |         |   - Resolvers: BiologicalObjectNameResolver,          |             |   |
+|   |         |     MeshIdentifierResolver                            |             |   |
 |   |         |   - Use Cases (application.usecase):                  |             |   |
 |   |         |     Implementan los puertos de entrada (port.in)      |             |   |
 |   |         |                               |                       |             |   |
@@ -92,8 +92,7 @@ com.biopatternsg/
 │           └── external_repositories/       <-- Puertos hacia APIs externas y servicios internos (GeneOntologyTermRepoWeb, MeshOntologyRepoWeb, BiologicalObjectsRepository)
 │
 ├── application/                             <-- Capa de Aplicación
-│   ├── services/                            <-- Interfaces de servicios de aplicación (GeneOntologyTermService, MeshOntologyService, BiologicalObjectsService)
-│   │   └── impl/                            <-- Implementaciones (@ApplicationScoped: GeneOntologyTermServiceImpl, MeshOntologyServiceImpl, BiologicalObjectsServiceImp)
+│   ├── services/                            <-- Resolvers puros y servicios de aplicación reutilizables (BiologicalObjectNameResolver, MeshIdentifierResolver)
 │   └── usecase/                             <-- Casos de uso concretos (*UseCase.java)
 │
 └── infrastructure/                          <-- Capa de Infraestructura (Quarkus, MongoDB, RabbitMQ, HTTP)

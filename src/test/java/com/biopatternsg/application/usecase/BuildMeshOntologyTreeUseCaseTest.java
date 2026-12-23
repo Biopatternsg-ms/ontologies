@@ -15,11 +15,11 @@
  */
 package com.biopatternsg.application.usecase;
 
-import com.biopatternsg.application.services.BiologicalObjectsService;
-import com.biopatternsg.application.services.MeshOntologyService;
 import com.biopatternsg.domain.model.mesh.BiologicalObject;
 import com.biopatternsg.domain.model.mesh.MeshInfo;
 import com.biopatternsg.domain.model.mesh.SummaryMesh;
+import com.biopatternsg.domain.port.out.external_repositories.MeshOntologyExternalPort;
+import com.biopatternsg.domain.port.out.repositories.BiologicalObjectsRepository;
 import com.biopatternsg.domain.port.out.repositories.MeshOntologyRepository;
 import org.junit.jupiter.api.Test;
 
@@ -38,9 +38,9 @@ class BuildMeshOntologyTreeUseCaseTest {
 
     @Test
     void abortsWithoutExternalCallsWhenBiologicalObjectIsNullOrMissingValidMeshIdentifier() {
-        var meshService = new StubMeshOntologyService(Map.of(), Map.of());
+        var meshService = new StubMeshOntologyExternalPort(Map.of(), Map.of());
         var repo = new InMemoryMeshRepo();
-        var bioService = new SpyBiologicalObjectsService();
+        var bioService = new SpyBiologicalObjectsRepository();
         var useCase = new BuildMeshOntologyTreeUseCase(meshService, repo, bioService);
 
         useCase.execute(null);
@@ -58,10 +58,10 @@ class BuildMeshOntologyTreeUseCaseTest {
 
     @Test
     void skipsExternalLookupWhenMeshUiAlreadyExistsAndUpdatesBiologicalObject() {
-        var meshService = new StubMeshOntologyService(Map.of(), Map.of());
+        var meshService = new StubMeshOntologyExternalPort(Map.of(), Map.of());
         var repo = new InMemoryMeshRepo();
         repo.save(MeshInfo.builder().meshId("68002784").meshUi("D002784").name("Cholesterol").build());
-        var bioService = new SpyBiologicalObjectsService();
+        var bioService = new SpyBiologicalObjectsRepository();
         var useCase = new BuildMeshOntologyTreeUseCase(meshService, repo, bioService);
 
         useCase.execute(BiologicalObject.builder()
@@ -78,9 +78,9 @@ class BuildMeshOntologyTreeUseCaseTest {
 
     @Test
     void abortsSafelyWhenNcbiSearchReturnsEmptyIdList() {
-        var meshService = new StubMeshOntologyService(Map.of("D999999", List.of()), Map.of());
+        var meshService = new StubMeshOntologyExternalPort(Map.of("D999999", List.of()), Map.of());
         var repo = new InMemoryMeshRepo();
-        var bioService = new SpyBiologicalObjectsService();
+        var bioService = new SpyBiologicalObjectsRepository();
         var useCase = new BuildMeshOntologyTreeUseCase(meshService, repo, bioService);
 
         useCase.execute(BiologicalObject.builder()
@@ -97,10 +97,10 @@ class BuildMeshOntologyTreeUseCaseTest {
 
     @Test
     void updatesBiologicalObjectWithoutDuplicatingWhenResolvedUidAlreadyExists() {
-        var meshService = new StubMeshOntologyService(Map.of("D002784", List.of("68002784")), Map.of());
+        var meshService = new StubMeshOntologyExternalPort(Map.of("D002784", List.of("68002784")), Map.of());
         var repo = new InMemoryMeshRepo();
         repo.save(MeshInfo.builder().meshId("68002784").name("Cholesterol").build());
-        var bioService = new SpyBiologicalObjectsService();
+        var bioService = new SpyBiologicalObjectsRepository();
         var useCase = new BuildMeshOntologyTreeUseCase(meshService, repo, bioService);
 
         useCase.execute(BiologicalObject.builder()
@@ -130,10 +130,10 @@ class BuildMeshOntologyTreeUseCaseTest {
                         .parents(Set.of())
                         .build()
         );
-        var meshService = new StubMeshOntologyService(searchResults, summaries);
+        var meshService = new StubMeshOntologyExternalPort(searchResults, summaries);
         var repo = new InMemoryMeshRepo();
         repo.save(MeshInfo.builder().meshId("68013261").meshUi("D013261").name("Sterols").build());
-        var bioService = new SpyBiologicalObjectsService();
+        var bioService = new SpyBiologicalObjectsRepository();
         var useCase = new BuildMeshOntologyTreeUseCase(meshService, repo, bioService);
 
         useCase.execute(BiologicalObject.builder()
@@ -169,9 +169,9 @@ class BuildMeshOntologyTreeUseCaseTest {
                         .parents(Set.of())
                         .build()
         );
-        var meshService = new StubMeshOntologyService(searchResults, summaries);
+        var meshService = new StubMeshOntologyExternalPort(searchResults, summaries);
         var repo = new InMemoryMeshRepo();
-        var bioService = new SpyBiologicalObjectsService();
+        var bioService = new SpyBiologicalObjectsRepository();
         var useCase = new BuildMeshOntologyTreeUseCase(meshService, repo, bioService);
 
         useCase.execute(BiologicalObject.builder()
@@ -187,7 +187,78 @@ class BuildMeshOntologyTreeUseCaseTest {
         assertEquals(List.of("bio-50:67553219"), bioService.updates);
     }
 
-    private static class SpyBiologicalObjectsService implements BiologicalObjectsService {
+    @Test
+    void usesHeadingMappedToListAsRootParentsWhenPresentAndTraversesThem() {
+        Map<String, List<String>> searchResults = Map.of("D013261", List.of("68013261"));
+        Map<String, SummaryMesh> summaries = Map.of(
+                "68013261", SummaryMesh.builder()
+                        .meshUi("D013261")
+                        .meshSynonyms(new LinkedHashSet<>(List.of("Sterols", "Sterol")))
+                        .headingMappedToList(new LinkedHashSet<>(List.of("68002776", "68008563")))
+                        .parents(new LinkedHashSet<>(List.of("99999999")))
+                        .build(),
+                "68002776", SummaryMesh.builder()
+                        .meshUi("D002776")
+                        .meshSynonyms(new LinkedHashSet<>(List.of("Cholestanes")))
+                        .parents(Set.of())
+                        .build(),
+                "68008563", SummaryMesh.builder()
+                        .meshUi("D008563")
+                        .meshSynonyms(new LinkedHashSet<>(List.of("Lipids")))
+                        .parents(Set.of())
+                        .build()
+        );
+        var meshService = new StubMeshOntologyExternalPort(searchResults, summaries);
+        var repo = new InMemoryMeshRepo();
+        var bioService = new SpyBiologicalObjectsRepository();
+        var useCase = new BuildMeshOntologyTreeUseCase(meshService, repo, bioService);
+
+        useCase.execute(BiologicalObject.builder()
+                .id("bio-60")
+                .name("Sterols")
+                .identifiers(List.of("MESH:D013261"))
+                .build());
+
+        MeshInfo root = repo.findByMeshId("68013261").orElseThrow();
+        assertEquals(List.of("68002776", "68008563"), root.getParents());
+        assertTrue(repo.findByMeshId("68002776").isPresent());
+        assertTrue(repo.findByMeshId("68008563").isPresent());
+        assertTrue(repo.findByMeshId("99999999").isEmpty());
+    }
+
+    @Test
+    void fallsBackToIdxLinksParentsWhenHeadingMappedToListIsEmptyOrNull() {
+        Map<String, List<String>> searchResults = Map.of("D002784", List.of("68002784"));
+        Map<String, SummaryMesh> summaries = Map.of(
+                "68002784", SummaryMesh.builder()
+                        .meshUi("D002784")
+                        .meshSynonyms(new LinkedHashSet<>(List.of("Cholesterol")))
+                        .headingMappedToList(Set.of())
+                        .parents(new LinkedHashSet<>(List.of("68002782")))
+                        .build(),
+                "68002782", SummaryMesh.builder()
+                        .meshUi("D002782")
+                        .meshSynonyms(new LinkedHashSet<>(List.of("Cholestenes")))
+                        .parents(Set.of())
+                        .build()
+        );
+        var meshService = new StubMeshOntologyExternalPort(searchResults, summaries);
+        var repo = new InMemoryMeshRepo();
+        var bioService = new SpyBiologicalObjectsRepository();
+        var useCase = new BuildMeshOntologyTreeUseCase(meshService, repo, bioService);
+
+        useCase.execute(BiologicalObject.builder()
+                .id("bio-70")
+                .name("Cholesterol")
+                .identifiers(List.of("MESH:D002784"))
+                .build());
+
+        MeshInfo root = repo.findByMeshId("68002784").orElseThrow();
+        assertEquals(List.of("68002782"), root.getParents());
+        assertTrue(repo.findByMeshId("68002782").isPresent());
+    }
+
+    private static class SpyBiologicalObjectsRepository implements BiologicalObjectsRepository {
         final List<String> updates = new ArrayList<>();
 
         @Override
@@ -196,19 +267,19 @@ class BuildMeshOntologyTreeUseCaseTest {
         }
     }
 
-    private static class StubMeshOntologyService implements MeshOntologyService {
+    private static class StubMeshOntologyExternalPort implements MeshOntologyExternalPort {
         private final Map<String, List<String>> searchResults;
         private final Map<String, SummaryMesh> summaries;
         int getMeshTermIdsCalls = 0;
         int getSummarySynonymsCalls = 0;
 
-        StubMeshOntologyService(Map<String, List<String>> searchResults, Map<String, SummaryMesh> summaries) {
+        StubMeshOntologyExternalPort(Map<String, List<String>> searchResults, Map<String, SummaryMesh> summaries) {
             this.searchResults = searchResults;
             this.summaries = summaries;
         }
 
         @Override
-        public List<String> getMeshTermIds(String meshUi) {
+        public List<String> getTermIds(String meshUi) {
             getMeshTermIdsCalls++;
             return searchResults.getOrDefault(meshUi, List.of());
         }

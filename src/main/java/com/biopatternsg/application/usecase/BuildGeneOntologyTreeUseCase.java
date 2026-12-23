@@ -15,11 +15,11 @@
  */
 package com.biopatternsg.application.usecase;
 
-import com.biopatternsg.application.services.GeneOntologyTermService;
 import com.biopatternsg.domain.model.GeneOntologyBuildTreeRequest;
 import com.biopatternsg.domain.model.GoTerm;
 import com.biopatternsg.domain.model.PathToRoot;
 import com.biopatternsg.domain.port.in.BuildGeneOntologyTree;
+import com.biopatternsg.domain.port.out.external_repositories.GeneOntologyExternalPort;
 import com.biopatternsg.domain.port.out.repositories.GeneOntologyTermRepository;
 import jakarta.enterprise.context.ApplicationScoped;
 import lombok.RequiredArgsConstructor;
@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
 @ApplicationScoped
 public class BuildGeneOntologyTreeUseCase implements BuildGeneOntologyTree {
 
-    private final GeneOntologyTermService geneOntologyTermService;
+    private final GeneOntologyExternalPort geneOntologyExternalPort;
     private final GeneOntologyTermRepository goTermRepository;
 
     @Override
@@ -50,7 +50,7 @@ public class BuildGeneOntologyTreeUseCase implements BuildGeneOntologyTree {
             return;
         }
 
-        List<GoTerm> newGoTerms = geneOntologyTermService.getByIdsInWeb(newGOTermIds);
+        List<GoTerm> newGoTerms = geneOntologyExternalPort.findGOTerms(newGOTermIds);
 
         for (GoTerm goTerm : newGoTerms) {
             enrichAndSaveGoTerm(goTerm);
@@ -66,7 +66,7 @@ public class BuildGeneOntologyTreeUseCase implements BuildGeneOntologyTree {
     }
 
     private List<GoTerm.ParentRelation> getParentRelations(String newGoTermId) {
-        List<List<PathToRoot>> newGoTermPathsToRoots = geneOntologyTermService.getPathsToRoot(newGoTermId).getResults();
+        List<List<PathToRoot>> newGoTermPathsToRoots = geneOntologyExternalPort.getPathsToRoot(newGoTermId).getResults();
 
         Set<PathToRoot> flatNewGoTermPathsToRoots = newGoTermPathsToRoots.stream()
                 .flatMap(List::stream)
@@ -80,7 +80,7 @@ public class BuildGeneOntologyTreeUseCase implements BuildGeneOntologyTree {
 
     private List<String> getNewGOTermIds(GeneOntologyBuildTreeRequest geneOntology) {
         List<String> goIdsOfRequest = geneOntology.getGoTermIds();
-        List<GoTerm> goTermEntities = geneOntologyTermService.getByIdsInDB(goIdsOfRequest);
+        List<GoTerm> goTermEntities = goTermRepository.findByIds(goIdsOfRequest);
         Set<String> termIdsInDB = goTermEntities.stream()
                 .map(GoTerm::getTermId)
                 .collect(Collectors.toSet());

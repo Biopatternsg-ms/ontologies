@@ -72,6 +72,7 @@ class QueryMeshImplTest {
                         { "parent": 68013261 },
                         { "parent": 68013261 }
                       ],
+                      "ds_headingmappedtolist": ["68002776", "68008563"],
                       "ds_meshui": "D002784"
                     }
                   }
@@ -87,6 +88,7 @@ class QueryMeshImplTest {
         assertEquals("json", client.lastSummaryRetmode);
         assertEquals("D002784", summary.getMeshUi());
         assertEquals(Set.of("68002782", "68013261"), summary.getParents());
+        assertEquals(Set.of("68002776", "68008563"), summary.getHeadingMappedToList());
         assertEquals(Set.of("Cholesterol", "Epicholesterol"), summary.getMeshSynonyms());
     }
 
@@ -99,6 +101,7 @@ class QueryMeshImplTest {
 
         assertNull(summary.getMeshUi());
         assertTrue(summary.getParents().isEmpty());
+        assertTrue(summary.getHeadingMappedToList().isEmpty());
         assertTrue(summary.getMeshSynonyms().isEmpty());
     }
 

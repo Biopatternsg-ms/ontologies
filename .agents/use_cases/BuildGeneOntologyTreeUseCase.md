@@ -8,21 +8,21 @@ Biological objects in BioPatternsG reference Gene Ontology (GO) term identifiers
   - `void execute(GeneOntologyBuildTreeRequest geneOntology)`
 - **Outbound Ports:**
   - `com.biopatternsg.domain.port.out.repositories.GeneOntologyTermRepository`
+    - `List<GoTerm> findByIds(List<String> ids)`
     - `void save(GoTerm goTerm)`
-- **Application Services:**
-  - `com.biopatternsg.application.services.GeneOntologyTermService`
-    - `List<GoTerm> getByIdsInDB(List<String> ids)`
-    - `List<GoTerm> getByIdsInWeb(List<String> ids)`
+  - `com.biopatternsg.domain.port.out.external_repositories.GeneOntologyExternalPort`
+    - `List<GoTerm> findGOTerms(List<String> goTermIds)`
     - `PathsToRoot getPathsToRoot(String goId)`
+- **Application Services:** None (outbound ports are invoked directly).
 - **Delivery Adapter:** `GeneOntologyController#buildTreeGO` (`POST /gene-ontology/build-tree`, executed asynchronously via `CompletableFuture.runAsync(...)` with `202 Accepted`).
 
 ## 3. Execution Flow
-1. Extract `goTermIds` from `GeneOntologyBuildTreeRequest` and query existing terms in MongoDB via `geneOntologyTermService.getByIdsInDB(goIdsOfRequest)`.
+1. Extract `goTermIds` from `GeneOntologyBuildTreeRequest` and query existing terms in MongoDB via `goTermRepository.findByIds(goIdsOfRequest)`.
 2. Compute `newGOTermIds` by filtering out IDs already present in `gene_ontology`.
 3. If `newGOTermIds` is empty, log completion and return early (idempotent no-op).
-4. Fetch metadata (`termId`, `name`, `synonyms`) for all missing GO IDs in bulk from EBI QuickGO via `geneOntologyTermService.getByIdsInWeb(newGOTermIds)`.
+4. Fetch metadata (`termId`, `name`, `synonyms`) for all missing GO IDs in bulk from EBI QuickGO via `geneOntologyExternalPort.findGOTerms(newGOTermIds)`.
 5. For each fetched `GoTerm`:
-   1. Query its hierarchical paths toward GO roots (`GO:0008150;GO:0003674;GO:0005575`) via `geneOntologyTermService.getPathsToRoot(goTerm.getTermId())`.
+   1. Query its hierarchical paths toward GO roots (`GO:0008150;GO:0003674;GO:0005575`) via `geneOntologyExternalPort.getPathsToRoot(goTerm.getTermId())`.
    2. Flatten all returned paths, filter edges where `pathToRoot.getChild().equals(termId)`, deduplicate them in a `Set`, and map each edge into `GoTerm.ParentRelation(parent, relationship)`.
    3. Assign `parentRelations` to the `GoTerm` and persist it via `goTermRepository.save(goTerm)`.
 
@@ -31,21 +31,21 @@ Biological objects in BioPatternsG reference Gene Ontology (GO) term identifiers
 sequenceDiagram
     participant C as GeneOntologyController
     participant UC as BuildGeneOntologyTreeUseCase
-    participant S as GeneOntologyTermService
     participant R as GeneOntologyTermRepository
+    participant E as GeneOntologyExternalPort
 
     C->>UC: execute(geneOntology) [async]
-    UC->>S: getByIdsInDB(goIdsOfRequest)
-    S-->>UC: List<GoTerm> (existing)
+    UC->>R: findByIds(goIdsOfRequest)
+    R-->>UC: List<GoTerm> (existing)
     UC->>UC: Filter newGOTermIds not in DB
     alt newGOTermIds is empty
         UC-->>C: return (no-op)
     else newGOTermIds is not empty
-        UC->>S: getByIdsInWeb(newGOTermIds)
-        S-->>UC: List<GoTerm> (new terms)
+        UC->>E: findGOTerms(newGOTermIds)
+        E-->>UC: List<GoTerm> (new terms)
         loop for each GoTerm
-            UC->>S: getPathsToRoot(goTerm.termId)
-            S-->>UC: PathsToRoot
+            UC->>E: getPathsToRoot(goTerm.termId)
+            E-->>UC: PathsToRoot
             UC->>UC: Extract unique direct ParentRelations
             UC->>R: save(goTerm)
             R-->>UC: void

@@ -29,5 +29,6 @@ import java.util.Set;
 public class SummaryMesh {
     private String meshUi;
     private Set<String> parents;
+    private Set<String> headingMappedToList;
     private Set<String> meshSynonyms;
 }

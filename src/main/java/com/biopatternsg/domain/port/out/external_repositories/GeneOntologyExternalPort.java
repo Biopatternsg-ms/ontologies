@@ -13,16 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.biopatternsg.application.services;
-
+package com.biopatternsg.domain.port.out.external_repositories;
 
 import com.biopatternsg.domain.model.GoTerm;
 import com.biopatternsg.domain.model.PathsToRoot;
 
 import java.util.List;
 
-public interface GeneOntologyTermService {
+public interface GeneOntologyExternalPort {
     PathsToRoot getPathsToRoot(String goId);
-    List<GoTerm> getByIdsInWeb(List<String> ids);
-    List<GoTerm> getByIdsInDB(List<String> ids);
+    List<GoTerm> findGOTerms(List<String> goTermIds);
 }

@@ -86,6 +86,34 @@ class ESummaryResultTest {
 
         assertTrue(summary.extractMeshTerms("999").isEmpty());
         assertTrue(summary.extractParents("999").isEmpty());
+        assertTrue(summary.extractHeadingMappedToList("999").isEmpty());
         assertNull(summary.extractMeshUi("999"));
+    }
+
+    @Test
+    void extractsDeduplicatedHeadingMappedToListIgnoringBlankZeroAndNull() throws Exception {
+        String json = """
+                {
+                  "header": { "type": "esummary", "version": "0.3" },
+                  "result": {
+                    "uids": ["68013261"],
+                    "68013261": {
+                      "uid": "68013261",
+                      "ds_meshterms": ["Sterols", "Sterol"],
+                      "ds_idxlinks": [
+                        { "parent": 68002776, "treenum": "D04.210.500.247.808" },
+                        { "parent": 68008563, "treenum": "D10.570.938" }
+                      ],
+                      "ds_headingmappedtolist": ["68002776", "68008563", "68002776", "0", " ", null],
+                      "ds_meshui": "D013261"
+                    }
+                  }
+                }
+                """;
+
+        ESummaryResult summary = objectMapper.readValue(json, ESummaryResult.class);
+
+        assertEquals(List.of("68002776", "68008563"), summary.extractHeadingMappedToList("68013261").stream().toList());
+        assertEquals("D013261", summary.extractMeshUi("68013261"));
     }
 }
