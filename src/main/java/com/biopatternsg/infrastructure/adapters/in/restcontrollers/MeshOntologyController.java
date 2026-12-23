@@ -186,6 +186,7 @@ public class MeshOntologyController {
     })
     public Response buildTreeMesh(@Valid BuildMeshTreeRequest request) {
         BiologicalObject biologicalObject = OntologyRequestMapper.requestToModel(request);
+
         CompletableFuture.runAsync(() -> runSendBiologicalObjectToQueue(biologicalObject), executor);
 
         return Response.accepted()

@@ -35,13 +35,13 @@ public class MeshQueueSenderRabbitAdapter implements MeshQueueSender {
 
     @Override
     public void senderBiologicalObject(BiologicalObject biologicalObject) {
-        String safeName = LogSanitizer.sanitize(biologicalObject.getName());
+
         try {
-            log.info("Attempting to send message to RabbitMQ: {}", safeName);
+            log.info("Attempting to send message to RabbitMQ: {}", biologicalObject.getId());
             emitter.send(biologicalObject);
-            log.info("Message dispatched to queue-ncbi: {}", safeName);
+            log.info("Message dispatched to queue-ncbi: {}", biologicalObject.getId());
         } catch (Exception e) {
-            log.error("Failed to send message to RabbitMQ: {}", safeName, e);
+            log.error("Failed to send message to RabbitMQ: {}", biologicalObject.getId(), e);
             throw e;
         }
     }
