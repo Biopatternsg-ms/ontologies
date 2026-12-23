@@ -15,7 +15,7 @@
  */
 package com.biopatternsg.infrastructure.adapters.out.external_repositories;
 
-import com.biopatternsg.domain.port.out.external_repositories.BiologicalObjectsRepository;
+import com.biopatternsg.domain.port.out.repositories.BiologicalObjectsRepository;
 import com.biopatternsg.infrastructure.internal_services.QueryBiologicalObjects;
 import com.biopatternsg.shared.LogSanitizer;
 import jakarta.enterprise.context.ApplicationScoped;

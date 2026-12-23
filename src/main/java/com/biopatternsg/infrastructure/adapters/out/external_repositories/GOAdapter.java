@@ -17,7 +17,7 @@ package com.biopatternsg.infrastructure.adapters.out.external_repositories;
 
 import com.biopatternsg.domain.model.GoTerm;
 import com.biopatternsg.domain.model.PathsToRoot;
-import com.biopatternsg.domain.port.out.external_repositories.GeneOntologyTermRepoWeb;
+import com.biopatternsg.domain.port.out.external_repositories.GeneOntologyExternalPort;
 import com.biopatternsg.infrastructure.external_services.QueryGO;
 import com.biopatternsg.infrastructure.external_services.dto.go.GoTermResponse;
 import com.biopatternsg.infrastructure.mapper.GoTermMapper;
@@ -28,7 +28,7 @@ import java.util.List;
 
 @ApplicationScoped
 @RequiredArgsConstructor
-public class GOAdapter implements GeneOntologyTermRepoWeb {
+public class GOAdapter implements GeneOntologyExternalPort {
 
     private final QueryGO queryGO;
 

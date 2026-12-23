@@ -11,31 +11,31 @@ To support accurate hierarchical classification and semantic analysis of biologi
     - `void save(MeshInfo meshInfo)`
     - `Optional<MeshInfo> findByMeshUi(String meshUi)`
     - `Optional<MeshInfo> findByMeshId(String meshId)`
+  - `com.biopatternsg.domain.port.out.external_repositories.MeshOntologyExternalPort`
+    - `List<String> getTermIds(String meshUi)`
+    - `SummaryMesh getSummarySynonyms(String meshTermId)`
+  - `com.biopatternsg.domain.port.out.repositories.BiologicalObjectsRepository`
+    - `void updateMeshId(String biologicalObjectId, String meshId)`
 - **Application Services & Pure Resolvers:**
   - `com.biopatternsg.application.services.MeshIdentifierResolver`
     - `Optional<String> extractMeshUi(BiologicalObject biologicalObject)`
   - `com.biopatternsg.application.services.BiologicalObjectNameResolver`
     - `Optional<String> resolveEffectiveName(BiologicalObject biologicalObject)`
-  - `com.biopatternsg.application.services.MeshOntologyService`
-    - `List<String> getMeshTermIds(String meshUi)`
-    - `SummaryMesh getSummarySynonyms(String meshTermId)`
-  - `com.biopatternsg.application.services.BiologicalObjectsService`
-    - `void updateMeshId(String biologicalObjectId, String meshId)`
 - **Delivery Adapter:** `MeshQueueConsumerRabbitImpl#consumer` (RabbitMQ `@Incoming("ncbi-in")`, `@Blocking`, queue `mesh-queue`).
 
 ## 3. Execution Flow
 1. Guard against a `null` `BiologicalObject`.
 2. Extract the official `meshUi` code from `biologicalObject.getIdentifiers()` via `MeshIdentifierResolver.extractMeshUi(biologicalObject)` (scanning trimmed entries for a case-insensitive `MESH:` prefix with a non-empty code). If absent, log a sanitized warning (`LogSanitizer.sanitize(...)`) and abort without contacting NCBI.
-3. Check local idempotency by `meshUi` via `meshOntologyRepository.findByMeshUi(extractedMeshUi)`. If already stored, log the hit safely, call `biologicalObjectsService.updateMeshId(biologicalObject.getId(), existingMeshId)`, and return without calling NCBI.
-4. Query NCBI `esearch.fcgi` in JSON format (`retmode=json`, `retmax=1`) via `meshOntologyService.getMeshTermIds(extractedMeshUi)` and take the first non-blank numeric UID (`uid`). If empty, log a sanitized info message and abort safely.
-5. Check local idempotency by numeric `meshId` via `meshOntologyRepository.findByMeshId(uid)`. If already stored, notify `biologicalObjectsService.updateMeshId(biologicalObject.getId(), uid)` and return without duplicating.
-6. Fetch the term summary from NCBI `esummary.fcgi` in JSON format (`retmode=json`) via `meshOntologyService.getSummarySynonyms(uid)`, extracting `ds_meshterms`, deduplicated non-zero numeric `ds_idxlinks[*].parent` IDs (as strings), and `ds_meshui`.
-7. Build the root `MeshInfo` with `meshId = uid`, `meshUi` from summary (falling back to `extractedMeshUi` if blank/null), `name` from `BiologicalObjectNameResolver.resolveEffectiveName` (falling back to first synonym or `uid`), `synonyms`, and deduplicated `parents`.
+3. Check local idempotency by `meshUi` via `meshOntologyRepository.findByMeshUi(extractedMeshUi)`. If already stored, log the hit safely, call `biologicalObjectsRepository.updateMeshId(biologicalObject.getId(), existingMeshId)`, and return without calling NCBI.
+4. Query NCBI `esearch.fcgi` in JSON format (`retmode=json`, `retmax=1`) via `meshOntologyExternalPort.getTermIds(extractedMeshUi)` and take the first non-blank numeric UID (`uid`). If empty, log a sanitized info message and abort safely.
+5. Check local idempotency by numeric `meshId` via `meshOntologyRepository.findByMeshId(uid)`. If already stored, notify `biologicalObjectsRepository.updateMeshId(biologicalObject.getId(), uid)` and return without duplicating.
+6. Fetch the term summary from NCBI `esummary.fcgi` in JSON format (`retmode=json`) via `meshOntologyExternalPort.getSummarySynonyms(uid)`, extracting `ds_meshterms`, `ds_headingmappedtolist` (deduplicated non-zero parent IDs), deduplicated non-zero numeric `ds_idxlinks[*].parent` IDs (as strings), and `ds_meshui`.
+7. Build the root `MeshInfo` with `meshId = uid`, `meshUi` from summary (falling back to `extractedMeshUi` if blank/null), `name` from `BiologicalObjectNameResolver.resolveEffectiveName` (falling back to first synonym or `uid`), `synonyms`, and `parents` resolved from `ds_headingmappedtolist` when non-empty (falling back to `ds_idxlinks[*].parent` when `ds_headingmappedtolist` is null or empty).
 8. Persist the root `MeshInfo` in `mesh_ontology` via `meshOntologyRepository.save(rootMeshInfo)`.
-9. Notify `search-biological-objects` with the numeric `meshId` via `biologicalObjectsService.updateMeshId(biologicalObject.getId(), uid)`.
+9. Notify `search-biological-objects` with the numeric `meshId` via `biologicalObjectsRepository.updateMeshId(biologicalObject.getId(), uid)`.
 10. Push all deduplicated parent IDs onto an `ArrayDeque<String>` and iteratively persist missing ancestors:
     1. Pop `currentTermId`; if `meshOntologyRepository.findByMeshId(currentTermId)` already exists, skip it.
-    2. Fetch `SummaryMesh` in JSON format via `meshOntologyService.getSummarySynonyms(currentTermId)`.
+    2. Fetch `SummaryMesh` in JSON format via `meshOntologyExternalPort.getSummarySynonyms(currentTermId)`.
     3. Build ancestor `MeshInfo` with `meshId = currentTermId`, `meshUi = summary.getMeshUi()`, `name` from the first synonym (or `currentTermId` if empty), remaining `synonyms`, and deduplicated `parents`.
     4. Save the ancestor in `mesh_ontology` and push its parents onto the stack until empty.
 
@@ -45,8 +45,8 @@ sequenceDiagram
     participant Q as MeshQueueConsumerRabbitImpl
     participant UC as BuildMeshOntologyTreeUseCase
     participant MR as MeshOntologyRepository
-    participant MS as MeshOntologyService (NCBI JSON)
-    participant BS as BiologicalObjectsService
+    participant MP as MeshOntologyExternalPort (NCBI JSON)
+    participant BR as BiologicalObjectsRepository
 
     Q->>UC: execute(biologicalObject)
     alt null object or no valid MESH: identifier
@@ -55,32 +55,32 @@ sequenceDiagram
         UC->>MR: findByMeshUi(meshUi)
         MR-->>UC: Optional<MeshInfo>
         alt already exists by meshUi
-            UC->>BS: updateMeshId(biologicalObject.id, existing.meshId)
-            BS-->>UC: void
+            UC->>BR: updateMeshId(biologicalObject.id, existing.meshId)
+            BR-->>UC: void
         else not found by meshUi
-            UC->>MS: getMeshTermIds(meshUi) [esearch JSON]
-            MS-->>UC: List<String> idlist
+            UC->>MP: getTermIds(meshUi) [esearch JSON]
+            MP-->>UC: List<String> idlist
             alt idlist empty
                 UC-->>Q: return (sanitized info log)
             else uid resolved
                 UC->>MR: findByMeshId(uid)
                 MR-->>UC: Optional<MeshInfo>
                 alt already exists by meshId
-                    UC->>BS: updateMeshId(biologicalObject.id, uid)
-                    BS-->>UC: void
+                    UC->>BR: updateMeshId(biologicalObject.id, uid)
+                    BR-->>UC: void
                 else new uid
-                    UC->>MS: getSummarySynonyms(uid) [esummary JSON]
-                    MS-->>UC: SummaryMesh (meshUi, parents, meshSynonyms)
+                    UC->>MP: getSummarySynonyms(uid) [esummary JSON]
+                    MP-->>UC: SummaryMesh (meshUi, headingMappedToList, parents, meshSynonyms)
                     UC->>MR: save(rootMeshInfo with meshUi)
                     MR-->>UC: void
-                    UC->>BS: updateMeshId(biologicalObject.id, uid)
-                    BS-->>UC: void
+                    UC->>BR: updateMeshId(biologicalObject.id, uid)
+                    BR-->>UC: void
                     loop while ancestor deque not empty
                         UC->>MR: findByMeshId(currentTermId)
                         MR-->>UC: Optional<MeshInfo>
                         opt not saved yet
-                            UC->>MS: getSummarySynonyms(currentTermId) [esummary JSON]
-                            MS-->>UC: SummaryMesh (meshUi, parents, meshSynonyms)
+                            UC->>MP: getSummarySynonyms(currentTermId) [esummary JSON]
+                            MP-->>UC: SummaryMesh (meshUi, parents, meshSynonyms)
                             UC->>MR: save(ancestorMeshInfo with meshUi)
                             MR-->>UC: void
                         end

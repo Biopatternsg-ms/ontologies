@@ -16,13 +16,13 @@
 package com.biopatternsg.application.usecase;
 
 import com.biopatternsg.application.services.BiologicalObjectNameResolver;
-import com.biopatternsg.application.services.BiologicalObjectsService;
 import com.biopatternsg.application.services.MeshIdentifierResolver;
-import com.biopatternsg.application.services.MeshOntologyService;
 import com.biopatternsg.domain.model.mesh.BiologicalObject;
 import com.biopatternsg.domain.model.mesh.MeshInfo;
 import com.biopatternsg.domain.model.mesh.SummaryMesh;
 import com.biopatternsg.domain.port.in.BuildMeshOntologyTree;
+import com.biopatternsg.domain.port.out.external_repositories.MeshOntologyExternalPort;
+import com.biopatternsg.domain.port.out.repositories.BiologicalObjectsRepository;
 import com.biopatternsg.domain.port.out.repositories.MeshOntologyRepository;
 import com.biopatternsg.shared.LogSanitizer;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -41,9 +41,9 @@ import java.util.Set;
 @ApplicationScoped
 public class BuildMeshOntologyTreeUseCase implements BuildMeshOntologyTree {
 
-    private final MeshOntologyService meshOntologyService;
+    private final MeshOntologyExternalPort meshOntologyExternalPort;
     private final MeshOntologyRepository meshOntologyRepository;
-    private final BiologicalObjectsService biologicalObjectsService;
+    private final BiologicalObjectsRepository biologicalObjectsRepository;
 
     @Override
     public void execute(BiologicalObject biologicalObject) {
@@ -66,7 +66,7 @@ public class BuildMeshOntologyTreeUseCase implements BuildMeshOntologyTree {
             String existingMeshId = existingByUi.get().getMeshId();
             log.info("Mesh tree for meshUi={} already exists (meshId={}), skipping external lookup",
                     safeMeshUi, LogSanitizer.sanitize(existingMeshId));
-            biologicalObjectsService.updateMeshId(biologicalObject.getId(), existingMeshId);
+            biologicalObjectsRepository.updateMeshId(biologicalObject.getId(), existingMeshId);
             return;
         }
 
@@ -83,22 +83,22 @@ public class BuildMeshOntologyTreeUseCase implements BuildMeshOntologyTree {
         if (isSavedTerm(uid)) {
             log.info("Mesh term meshId={} already exists for meshUi={}, updating biological object",
                     safeUid, safeMeshUi);
-            biologicalObjectsService.updateMeshId(biologicalObject.getId(), uid);
+            biologicalObjectsRepository.updateMeshId(biologicalObject.getId(), uid);
             return;
         }
 
-        SummaryMesh summary = meshOntologyService.getSummarySynonyms(uid);
+        SummaryMesh summary = meshOntologyExternalPort.getSummarySynonyms(uid);
         MeshInfo rootMeshInfo = buildRootMeshInfo(biologicalObject, uid, summary);
 
         saveMeshTerm(rootMeshInfo);
-        biologicalObjectsService.updateMeshId(biologicalObject.getId(), uid);
+        biologicalObjectsRepository.updateMeshId(biologicalObject.getId(), uid);
         saveAncestorTree(rootMeshInfo);
 
         log.info("End building tree mesh for meshUi={} (meshId={})", safeMeshUi, safeUid);
     }
 
     private Optional<String> resolveFirstMeshUid(String meshUi) {
-        List<String> meshTermIds = meshOntologyService.getMeshTermIds(meshUi);
+        List<String> meshTermIds = meshOntologyExternalPort.getTermIds(meshUi);
         if (meshTermIds == null || meshTermIds.isEmpty()) {
             return Optional.empty();
         }
@@ -129,7 +129,7 @@ public class BuildMeshOntologyTreeUseCase implements BuildMeshOntologyTree {
         String fallbackMeshUi = MeshIdentifierResolver.extractMeshUi(biologicalObject).orElse(null);
         String resolvedMeshUi = resolveMeshUi(summary, fallbackMeshUi);
         String displayName = resolveRootName(biologicalObject, summary, uid);
-        List<String> parents = safeList(summary == null ? null : summary.getParents());
+        List<String> parents = resolveRootParents(summary);
         List<String> synonyms = safeList(summary == null ? null : summary.getMeshSynonyms());
         return MeshInfo.builder()
                 .meshId(uid)
@@ -138,6 +138,17 @@ public class BuildMeshOntologyTreeUseCase implements BuildMeshOntologyTree {
                 .synonyms(synonyms)
                 .parents(parents)
                 .build();
+    }
+
+    private List<String> resolveRootParents(SummaryMesh summary) {
+        if (summary == null) {
+            return List.of();
+        }
+        List<String> headingMappedParents = safeList(summary.getHeadingMappedToList());
+        if (!headingMappedParents.isEmpty()) {
+            return headingMappedParents;
+        }
+        return safeList(summary.getParents());
     }
 
     private void saveAncestorTree(MeshInfo rootMatch) {
@@ -154,7 +165,7 @@ public class BuildMeshOntologyTreeUseCase implements BuildMeshOntologyTree {
                 continue;
             }
 
-            SummaryMesh currentSummaryMesh = meshOntologyService.getSummarySynonyms(currentTermId);
+            SummaryMesh currentSummaryMesh = meshOntologyExternalPort.getSummarySynonyms(currentTermId);
             MeshInfo ancestorMeshInfo = buildAncestorMeshInfo(currentTermId, currentSummaryMesh);
             saveMeshTerm(ancestorMeshInfo);
             log.info("Term {} saved", safeTermId);

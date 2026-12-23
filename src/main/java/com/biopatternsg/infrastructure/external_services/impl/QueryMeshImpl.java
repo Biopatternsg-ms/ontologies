@@ -63,12 +63,14 @@ public class QueryMeshImpl implements QueryMesh {
         if (result == null) {
             return SummaryMesh.builder()
                     .parents(Collections.emptySet())
+                    .headingMappedToList(Collections.emptySet())
                     .meshSynonyms(Collections.emptySet())
                     .build();
         }
         return SummaryMesh.builder()
                 .meshUi(result.extractMeshUi(meshTermId))
                 .parents(result.extractParents(meshTermId))
+                .headingMappedToList(result.extractHeadingMappedToList(meshTermId))
                 .meshSynonyms(result.extractMeshTerms(meshTermId))
                 .build();
     }

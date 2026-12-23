@@ -35,8 +35,7 @@ This document establishes the mandatory **architectural rules, layer boundaries,
 ### 2.2. Use Cases as Lightweight Orchestrators
 Implementations (`*UseCase.java`) must remain lean and act purely as orchestrators:
 - Validate input preconditions and business constraints (e.g., null/blank checks, synonym normalization, idempotency checks against already-persisted ontology terms).
-- Coordinate execution by invoking outbound ports (`domain.port.out.repositories.*`, `domain.port.out.producers.*`) or application services (`application.services.*`).
-- Delegate ontology retrieval, external API coordination, and cross-service notifications to **Application Services** (`GeneOntologyTermService`, `MeshOntologyService`, `BiologicalObjectsService`).
+- Coordinate execution by invoking outbound ports (`domain.port.out.repositories.*`, `domain.port.out.external_repositories.*`, `domain.port.out.producers.*`) directly when no intermediate business logic is required, or delegating to Application Services / pure resolvers (`application.services.*`) when reusable multi-step logic exists.
 
 ### 2.3. Mandatory Use Case Documentation (`.agents/use_cases/`)
 - **Mandatory English Language:** All Use Case documentation files under `.agents/use_cases/` (including `README.md` and every `<UseCaseName>.md` file) **must be written strictly in English**.
@@ -56,11 +55,9 @@ Implementations (`*UseCase.java`) must remain lean and act purely as orchestrato
 ## 3. Application Services (`com.biopatternsg.application.services`)
 
 ### 3.1. Encapsulating Complex Business Logic and Strategies
-- Multi-step ontology lookups, hierarchy traversal helpers, external query coordination, and cross-service update orchestration belong in **Application Services**.
+- Multi-step ontology lookups, hierarchy traversal helpers, reusable resolution logic, and cross-service update orchestration belong in **Application Services** (avoid creating thin pass-through services that merely forward a single call to an outbound port).
 - Examples in `ontologies`:
-    - `GeneOntologyTermService`: Coordinates Gene Ontology term queries against local MongoDB and EBI QuickGO API (`getByIdsInDB`, `getByIdsInWeb`, `getPathsToRoot`).
-    - `MeshOntologyService`: Coordinates MeSH term ID resolution and summary/synonym/parent extraction from NCBI E-utilities (`getMeshTermIds`, `getSummarySynonyms`).
-    - `BiologicalObjectsService`: Coordinates `meshId` updates back to the `search-biological-objects` microservice (`updateMeshId`).
+    - `BiologicalObjectNameResolver` & `MeshIdentifierResolver`: Pure resolvers for normalizing biological object display names and extracting `MESH:<code>` identifiers.
 
 ### 3.2. Strict Encapsulation and Interface-Implementation Separation
 For any new or refactored Application Service:
@@ -109,8 +106,8 @@ For any new or refactored Application Service:
 
 ### 5.3. External & Internal Service Adapters (`infrastructure.adapters.out.external_repositories.*`)
 - External ontology APIs and internal microservices are consumed via MicroProfile REST Clients (`infrastructure.clients.*`) and service wrappers (`infrastructure.external_services.*`, `infrastructure.internal_services.*`), and exposed to the domain/application layers exclusively through `*Adapter` classes implementing `domain.port.out.external_repositories.*`:
-    - **EBI QuickGO API (`ebi-api`):** `GeneOntologyHttpClient` -> `QueryGO` -> `GOAdapter` (implements `GeneOntologyTermRepoWeb`).
-    - **NCBI E-utilities MeSH XML API (`ncbi-api`):** `MeshOntologyHttpClient` (with `DoctypeRemovalFilter` + JAXB) -> `QueryMesh` -> `MeshAdapter` (implements `MeshOntologyRepoWeb`).
+    - **EBI QuickGO API (`ebi-api`):** `GeneOntologyHttpClient` -> `QueryGO` -> `GOAdapter` (implements `GeneOntologyExternalPort`).
+    - **NCBI E-utilities MeSH XML API (`ncbi-api`):** `MeshOntologyHttpClient` (with `DoctypeRemovalFilter` + JAXB) -> `QueryMesh` -> `MeshAdapter` (implements `MeshOntologyExternalPort`).
     - **`search-biological-objects` (`biological-objects-api`):** `BiologicalObjectsHttpClient` -> `QueryBiologicalObjects` -> `BiologicalObjectsAdapter` (implements `BiologicalObjectsRepository`).
 
 ---

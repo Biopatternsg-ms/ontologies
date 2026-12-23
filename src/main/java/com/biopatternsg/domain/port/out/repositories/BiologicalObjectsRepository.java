@@ -13,13 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.biopatternsg.domain.port.out.external_repositories;
+package com.biopatternsg.domain.port.out.repositories;
 
-import com.biopatternsg.domain.model.mesh.SummaryMesh;
-
-import java.util.List;
-
-public interface MeshOntologyRepoWeb {
-    List<String> getTermIds(String meshUi);
-    SummaryMesh getSummarySynonyms(String meshTermId);
+public interface BiologicalObjectsRepository {
+    void updateMeshId(String biologicalObjectId, String meshId);
 }

@@ -16,7 +16,7 @@
 package com.biopatternsg.infrastructure.adapters.out.external_repositories;
 
 import com.biopatternsg.domain.model.mesh.SummaryMesh;
-import com.biopatternsg.domain.port.out.external_repositories.MeshOntologyRepoWeb;
+import com.biopatternsg.domain.port.out.external_repositories.MeshOntologyExternalPort;
 import com.biopatternsg.infrastructure.external_services.QueryMesh;
 import jakarta.enterprise.context.ApplicationScoped;
 import lombok.RequiredArgsConstructor;
@@ -25,7 +25,7 @@ import java.util.List;
 
 @RequiredArgsConstructor
 @ApplicationScoped
-public class MeshAdapter implements MeshOntologyRepoWeb {
+public class MeshAdapter implements MeshOntologyExternalPort {
 
     private final QueryMesh queryMesh;
 

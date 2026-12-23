@@ -15,6 +15,11 @@
  */
 package com.biopatternsg.domain.port.out.external_repositories;
 
-public interface BiologicalObjectsRepository {
-    void updateMeshId(String biologicalObjectId, String meshId);
+import com.biopatternsg.domain.model.mesh.SummaryMesh;
+
+import java.util.List;
+
+public interface MeshOntologyExternalPort {
+    List<String> getTermIds(String meshUi);
+    SummaryMesh getSummarySynonyms(String meshTermId);
 }
