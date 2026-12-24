@@ -80,6 +80,7 @@ Configuration is defined in [`src/main/resources/application.properties`](src/ma
 | `RABBIT_PORT` | No | `5672` | RabbitMQ AMQP port. |
 | `RABBIT_USER` | **Yes** | — | RabbitMQ username. |
 | `RABBIT_PASSWORD` | **Yes** | — | RabbitMQ password. |
+| `RABBIT_PREFETCH` | No | `10` | Maximum unacknowledged messages (`max-outstanding-messages` / AMQP `basic.qos`) delivered concurrently to `ncbi-in`. |
 
 **Messaging Topology (Pre-configured):**
 - **Exchange:** `exchange-ncbi`
