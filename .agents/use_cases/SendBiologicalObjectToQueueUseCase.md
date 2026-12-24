@@ -13,6 +13,8 @@ Constructing MeSH ontology trees requires rate-limited JSON calls against NCBI E
     - `Optional<MeshInfo> findBySynonyms(List<String> synonyms)`
   - `com.biopatternsg.domain.port.out.producers.MeshQueueSender`
     - `void senderBiologicalObject(BiologicalObject biologicalObject)`
+  - `com.biopatternsg.domain.port.out.repositories.BiologicalObjectsRepository`
+    - `void updateMeshId(String biologicalObjectId, String meshId)`
 - **Application Services & Pure Resolvers:**
   - `com.biopatternsg.application.services.MeshIdentifierResolver`
   - `com.biopatternsg.application.services.BiologicalObjectNameResolver`
@@ -21,7 +23,7 @@ Constructing MeSH ontology trees requires rate-limited JSON calls against NCBI E
 ## 3. Execution Flow
 1. Guard against a `null` `BiologicalObject`; if `null`, log a warning and return early.
 2. Extract `meshUi` from `biologicalObject.getIdentifiers()` via `MeshIdentifierResolver.extractMeshUi(biologicalObject)`. If no valid `MESH:<code>` entry exists, log a sanitized warning (`LogSanitizer.sanitize(...)`) and skip queue dispatch.
-3. Check local existence in `mesh_ontology` by `meshUi` via `meshOntologyRepository.findByMeshUi(meshUi)`. If present, log a sanitized message and return early.
+3. Check local existence in `mesh_ontology` by `meshUi` via `meshOntologyRepository.findByMeshUi(meshUi)`. If present, log a sanitized message, notify `search-biological-objects` with the existing `meshId` via `biologicalObjectsRepository.updateMeshId(biologicalObject.getId(), existingMeshId)` (supporting multiple biological objects sharing the same MeSH node/category), and return early without enqueuing.
 4. If an effective name is resolved via `BiologicalObjectNameResolver.resolveEffectiveName(biologicalObject)`, check `meshOntologyRepository.findByName(effectiveName)`; if present, log safely and return early.
 5. If `synonyms` is non-empty, check `meshOntologyRepository.findBySynonyms(biologicalObject.getSynonyms())`; if present, log safely and return early.
 6. Otherwise, publish the `BiologicalObject` (preserving `identifiers`, `hgncId`, and `uniprotId`) to RabbitMQ via `meshRabbitSender.senderBiologicalObject(biologicalObject)` (`ncbi-out` -> `exchange-ncbi` / `mesh-queue`).
@@ -32,6 +34,7 @@ sequenceDiagram
     participant C as MeshOntologyController
     participant UC as SendBiologicalObjectToQueueUseCase
     participant R as MeshOntologyRepository
+    participant BR as BiologicalObjectsRepository
     participant Q as MeshQueueSender (RabbitMQ)
 
     C->>UC: execute(biologicalObject) [async]
@@ -41,6 +44,8 @@ sequenceDiagram
         UC->>R: findByMeshUi(meshUi)
         R-->>UC: Optional<MeshInfo>
         alt already exists by meshUi
+            UC->>BR: updateMeshId(biologicalObject.id, existing.meshId)
+            BR-->>UC: void
             UC-->>C: return (sanitized info log)
         else not found by meshUi
             opt effective name present

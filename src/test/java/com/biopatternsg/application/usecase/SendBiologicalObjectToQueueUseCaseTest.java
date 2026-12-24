@@ -18,15 +18,18 @@ package com.biopatternsg.application.usecase;
 import com.biopatternsg.domain.model.mesh.BiologicalObject;
 import com.biopatternsg.domain.model.mesh.MeshInfo;
 import com.biopatternsg.domain.port.out.producers.MeshQueueSender;
+import com.biopatternsg.domain.port.out.repositories.BiologicalObjectsRepository;
 import com.biopatternsg.domain.port.out.repositories.MeshOntologyRepository;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SendBiologicalObjectToQueueUseCaseTest {
 
@@ -34,7 +37,8 @@ class SendBiologicalObjectToQueueUseCaseTest {
     void executeResolvesSymbolWithoutMutatingBiologicalObjectAndDispatches() {
         var repo = new InMemoryMeshRepo(Optional.empty(), Optional.empty());
         var sender = new RecordingQueueSender();
-        var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender);
+        var bioRepo = new SpyBiologicalObjectsRepository();
+        var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender, bioRepo);
 
         BiologicalObject obj = BiologicalObject.builder()
                 .id("1")
@@ -50,13 +54,15 @@ class SendBiologicalObjectToQueueUseCaseTest {
         assertEquals("D016159", repo.lastQueriedMeshUi);
         assertEquals("TP53", repo.lastQueriedName);
         assertEquals(obj, sender.dispatched);
+        assertTrue(bioRepo.updates.isEmpty());
     }
 
     @Test
     void executeSkipsDispatchWhenMissingOrMalformedMeshIdentifier() {
         var repo = new InMemoryMeshRepo(Optional.empty(), Optional.empty());
         var sender = new RecordingQueueSender();
-        var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender);
+        var bioRepo = new SpyBiologicalObjectsRepository();
+        var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender, bioRepo);
 
         useCase.execute(null);
         useCase.execute(BiologicalObject.builder()
@@ -66,16 +72,18 @@ class SendBiologicalObjectToQueueUseCaseTest {
                 .build());
 
         assertNull(sender.dispatched);
+        assertTrue(bioRepo.updates.isEmpty());
     }
 
     @Test
-    void executeSkipsDispatchWhenMeshUiAlreadyExists() {
+    void executeUpdatesBiologicalObjectAndSkipsDispatchWhenMeshUiAlreadyExists() {
         var repo = new InMemoryMeshRepo(
                 Optional.of(MeshInfo.builder().meshId("68016159").meshUi("D016159").name("TP53").build()),
                 Optional.empty()
         );
         var sender = new RecordingQueueSender();
-        var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender);
+        var bioRepo = new SpyBiologicalObjectsRepository();
+        var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender, bioRepo);
 
         BiologicalObject obj = BiologicalObject.builder()
                 .id("1")
@@ -86,6 +94,7 @@ class SendBiologicalObjectToQueueUseCaseTest {
 
         assertNull(sender.dispatched);
         assertEquals("D016159", repo.lastQueriedMeshUi);
+        assertEquals(List.of("1:68016159"), bioRepo.updates);
     }
 
     @Test
@@ -95,7 +104,8 @@ class SendBiologicalObjectToQueueUseCaseTest {
                 Optional.of(MeshInfo.builder().meshId("68016159").name("TP53").build())
         );
         var sender = new RecordingQueueSender();
-        var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender);
+        var bioRepo = new SpyBiologicalObjectsRepository();
+        var useCase = new SendBiologicalObjectToQueueUseCase(repo, sender, bioRepo);
 
         BiologicalObject obj = BiologicalObject.builder()
                 .id("1")
@@ -105,6 +115,16 @@ class SendBiologicalObjectToQueueUseCaseTest {
         useCase.execute(obj);
 
         assertNull(sender.dispatched);
+        assertTrue(bioRepo.updates.isEmpty());
+    }
+
+    private static class SpyBiologicalObjectsRepository implements BiologicalObjectsRepository {
+        final List<String> updates = new ArrayList<>();
+
+        @Override
+        public void updateMeshId(String biologicalObjectId, String meshId) {
+            updates.add(biologicalObjectId + ":" + meshId);
+        }
     }
 
     private static class RecordingQueueSender implements MeshQueueSender {

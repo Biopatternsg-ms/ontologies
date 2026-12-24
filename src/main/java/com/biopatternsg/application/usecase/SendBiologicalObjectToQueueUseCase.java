@@ -21,6 +21,7 @@ import com.biopatternsg.domain.model.mesh.BiologicalObject;
 import com.biopatternsg.domain.model.mesh.MeshInfo;
 import com.biopatternsg.domain.port.in.SendBiologicalObjectToQueue;
 import com.biopatternsg.domain.port.out.producers.MeshQueueSender;
+import com.biopatternsg.domain.port.out.repositories.BiologicalObjectsRepository;
 import com.biopatternsg.domain.port.out.repositories.MeshOntologyRepository;
 import com.biopatternsg.shared.LogSanitizer;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -37,6 +38,7 @@ public class SendBiologicalObjectToQueueUseCase implements SendBiologicalObjectT
 
     private final MeshOntologyRepository meshOntologyRepository;
     private final MeshQueueSender meshRabbitSender;
+    private final BiologicalObjectsRepository biologicalObjectsRepository;
 
     @Override
     public void execute(BiologicalObject biologicalObject) {
@@ -53,9 +55,12 @@ public class SendBiologicalObjectToQueueUseCase implements SendBiologicalObjectT
         }
 
         String meshUi = meshUiOpt.get();
-        if (isSavedMeshUi(meshUi)) {
-            log.info("Mesh tree for meshUi={} already exists, skipping queue dispatch",
-                    LogSanitizer.sanitize(meshUi));
+        Optional<MeshInfo> existingByMeshUi = meshOntologyRepository.findByMeshUi(meshUi);
+        if (existingByMeshUi.isPresent()) {
+            String existingMeshId = existingByMeshUi.get().getMeshId();
+            log.info("Mesh tree for meshUi={} already exists (meshId={}), updating biological object and skipping queue dispatch",
+                    LogSanitizer.sanitize(meshUi), LogSanitizer.sanitize(existingMeshId));
+            biologicalObjectsRepository.updateMeshId(biologicalObject.getId(), existingMeshId);
             return;
         }
 
@@ -73,10 +78,6 @@ public class SendBiologicalObjectToQueueUseCase implements SendBiologicalObjectT
         }
 
         meshRabbitSender.senderBiologicalObject(biologicalObject);
-    }
-
-    private boolean isSavedMeshUi(String meshUi) {
-        return meshOntologyRepository.findByMeshUi(meshUi).isPresent();
     }
 
     private boolean isSavedSynonyms(List<String> synonyms) {
